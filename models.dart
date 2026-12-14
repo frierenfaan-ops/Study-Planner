@@ -1,0 +1,71 @@
+import '../core/dates.dart';
+
+class Chapter {
+  final String id;
+  String name;
+
+  Chapter({required this.id, required this.name});
+
+  factory Chapter.fromJson(Map<String, dynamic> j) =>
+      Chapter(id: j['id'] as String, name: j['name'] as String);
+
+  Map<String, dynamic> toJson() => {'id': id, 'name': name};
+}
+
+class Subject {
+  final String id;
+  String name;
+  int color;
+  List<Chapter> chapters;
+
+  Subject({
+    required this.id,
+    required this.name,
+    required this.color,
+    List<Chapter>? chapters,
+  }) : chapters = chapters ?? [];
+
+  factory Subject.fromJson(Map<String, dynamic> j) => Subject(
+        id: j['id'] as String,
+        name: j['name'] as String,
+        color: (j['color'] as num).toInt(),
+        chapters: (j['chapters'] as List)
+            .map((e) => Chapter.fromJson(e as Map<String, dynamic>))
+            .toList(),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'color': color,
+        'chapters': chapters.map((c) => c.toJson()).toList(),
+      };
+}
+
+class AppSettings {
+  bool darkTheme;
+  bool notifications;
+  int reminderHour;
+  String startDate;
+
+  AppSettings({
+    this.darkTheme = true,
+    this.notifications = true,
+    this.reminderHour = 21,
+    String? startDate,
+  }) : startDate = startDate ?? todayKey();
+
+  factory AppSettings.fromJson(Map<String, dynamic> j) => AppSettings(
+        darkTheme: (j['darkTheme'] ?? true) as bool,
+        notifications: (j['notifications'] ?? true) as bool,
+        reminderHour: ((j['reminderHour'] ?? 21) as num).toInt(),
+        startDate: j['startDate'] as String?,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'darkTheme': darkTheme,
+        'notifications': notifications,
+        'reminderHour': reminderHour,
+        'startDate': startDate,
+      };
+}
