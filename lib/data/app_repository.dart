@@ -104,7 +104,32 @@ class AppRepository {
   ChapterProgress progressOf(String chapterId) =>
       progress[chapterId] ?? const ChapterProgress();
 
-  void setProgress(String chapterId, ChapterProgress p) => progress[chapterId] = p;
+  void setProgress(String chapterId, ChapterProgress p) {
+    final now = DateTime.now();
+    progress[chapterId] = ChapterProgress(
+      level: p.level,
+      lastStudied: p.lastStudied,
+      revisions: p.revisions,
+      mcq: p.mcq,
+      exam: p.exam,
+      editedAt: now,
+    );
+    settings.lastActivity = now;
+  }
+
+  /// অধ্যায়ের তথ্য শেষ পরিবর্তনের ২৪ ঘণ্টার মধ্যে আছে কি না।
+  bool canEditChapter(String chapterId) {
+    final edited = progressOf(chapterId).editedAt;
+    if (edited == null) return true;
+    return DateTime.now().difference(edited) < const Duration(hours: 24);
+  }
+
+  /// রুটিনের একটি দিন এডিট করা যাবে কি না।
+  /// দিনটি শেষ হওয়ার পরের ২৪ ঘণ্টা পর্যন্ত এডিট চলবে।
+  bool canEditDay(String date) {
+    final lock = parseKey(date).add(const Duration(hours: 48));
+    return DateTime.now().isBefore(lock);
+  }
 
   // ---- রুটিন ও দৈনিক লগ ----
 
@@ -118,11 +143,13 @@ class AppRepository {
     } else {
       list.add(subjectId);
     }
+    settings.lastActivity = DateTime.now();
   }
 
   void addMinutes(String date, String subjectId, int m) {
     final day = minutes.putIfAbsent(date, () => {});
     day[subjectId] = (day[subjectId] ?? 0) + m;
+    settings.lastActivity = DateTime.now();
   }
 
   /// ওই দিনে কোনো পড়া হয়েছে কি না। নোটিফিকেশনের জন্য ব্যবহৃত।
