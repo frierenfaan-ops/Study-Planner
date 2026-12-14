@@ -6,6 +6,7 @@ import '../data/app_repository.dart';
 import '../data/storage.dart';
 import '../models/models.dart';
 import '../services/export.dart';
+import '../services/notifications.dart';
 import 'subject_editor_page.dart';
 
 class SettingsPage extends StatefulWidget {
@@ -24,6 +25,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
   Future<void> _saveAndRefresh() async {
     await repo.saveAll();
+    await Notif.syncDailyReminder(repo);
     widget.onChanged();
     if (mounted) setState(() {});
   }
@@ -86,13 +88,44 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
               SwitchListTile(
                 title: const Text('Reminder notifications', style: TextStyle(color: kText)),
-                subtitle: const Text('Shown when nothing was studied today',
+                subtitle: const Text('Reminds you when today\'s minimum is not met',
                     style: TextStyle(color: kMuted, fontSize: 12)),
                 value: st.notifications,
                 onChanged: (v) {
                   st.notifications = v;
                   _saveAndRefresh();
                 },
+              ),
+              ListTile(
+                title: const Text('Daily minimum subjects', style: TextStyle(color: kText)),
+                subtitle: Text(
+                  'Reminder if fewer are ticked. Routine has ${toBn(repo.routine.length)}.',
+                  style: const TextStyle(color: kMuted, fontSize: 12)),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      icon: const Icon(Icons.remove_circle_outline, color: kMuted),
+                      onPressed: st.minDailySubjects > 1
+                          ? () {
+                              st.minDailySubjects--;
+                              _saveAndRefresh();
+                            }
+                          : null,
+                    ),
+                    Text(toBn(st.minDailySubjects),
+                        style: const TextStyle(color: kText, fontSize: 15)),
+                    IconButton(
+                      icon: const Icon(Icons.add_circle_outline, color: kMuted),
+                      onPressed: st.minDailySubjects < 20
+                          ? () {
+                              st.minDailySubjects++;
+                              _saveAndRefresh();
+                            }
+                          : null,
+                    ),
+                  ],
+                ),
               ),
               ListTile(
                 title: const Text('Reminder time', style: TextStyle(color: kText)),
