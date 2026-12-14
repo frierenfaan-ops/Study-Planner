@@ -4,10 +4,10 @@ import 'package:timezone/timezone.dart' as tz;
 import '../data/app_repository.dart';
 
 /// নোটিফিকেশন তিন ধরনের:
-/// 1) দৈনিক ন্যূনতম: নির্ধারিত সময়ে আজকের টিক সংখ্যা লক্ষ্যের কম হলে।
+/// 1) দৈনিক ন্যূনতম: নির্ধারিত সময়ে আজকের টিক লক্ষ্যের কম হলে।
 /// 2) ২৪ ঘণ্টা নিষ্ক্রিয়: শেষ কাজের ২৪ ঘণ্টা পরে কোনো কাজ না হলে।
 /// 3) বিরতি: টাইমারের ফোকাস ব্লক শেষ হলে।
-/// ১ ও ২ অ্যাপ বন্ধ থাকলেও ফোনের শিডিউল থেকে আসে।
+/// ১ ও ২ অ্যাপ বন্ধ থাকলেও ফোনের অ্যালার্ম শিডিউল থেকে আসে।
 class Notif {
   static const int _dailyId = 1;
   static const int _breakId = 2;
@@ -16,15 +16,8 @@ class Notif {
   static final FlutterLocalNotificationsPlugin _plugin =
       FlutterLocalNotificationsPlugin();
 
-  static const NotificationDetails _details = NotificationDetails(
-    android: AndroidNotificationDetails(
-      'study_reminder',
-      'Study reminders',
-      channelDescription: 'Study reminders and break alerts',
-      importance: Importance.high,
-      priority: Priority.high,
-    ),
-  );
+  static AndroidFlutterLocalNotificationsPlugin? get _android => _plugin
+      .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
 
   static Future<void> init() async {
     tz.initializeTimeZones();
@@ -32,13 +25,55 @@ class Notif {
     await _plugin.initialize(const InitializationSettings(
       android: AndroidInitializationSettings('@mipmap/ic_launcher'),
     ));
-    await _plugin
-        .resolvePlatformSpecificImplementation<
-            AndroidFlutterLocalNotificationsPlugin>()
-        ?.requestNotificationsPermission();
+    await _android?.requestNotificationsPermission();
   }
 
-  /// সব রিমাইন্ডার নতুন করে ঠিক করে। টিক, সেটিংস বা পড়া বদলালে ডাকতে হবে।
+  /// Android 12+ এ সঠিক সময়ে রিমাইন্ডারের অনুমতি আছে কি না।
+  static Future<bool> canScheduleExact() async {
+    return (await _android?.canScheduleExactNotifications()) ?? false;
+  }
+
+  /// সেটিংস থেকে ডাকলে সিস্টেমের "Alarms & reminders" পেজ খুলবে।
+  static Future<void> requestExact() async {
+    await _android?.requestExactAlarmsPermission();
+  }
+
+  /// প্রতিটি টোনের জন্য আলাদা চ্যানেল (Android চ্যানেলের শব্দ বদলাতে দেয় না)।
+  static String _channelIdFor(String sound) {
+    var h = 0;
+    for (final c in sound.codeUnits) {
+      h = (h * 31 + c) & 0x7fffffff;
+    }
+    return 'study_alerts_$h';
+  }
+
+  static Future<AndroidNotificationDetails> _details(String sound) async {
+    final id = _channelIdFor(sound);
+    final custom = sound == 'default' ? null : UriAndroidNotificationSound(sound);
+    await _android?.createNotificationChannel(AndroidNotificationChannel(
+      id,
+      'Study alerts',
+      description: 'Study reminders and break alerts',
+      importance: Importance.max,
+      playSound: true,
+      enableVibration: true,
+      sound: custom,
+    ));
+    return AndroidNotificationDetails(
+      id,
+      'Study alerts',
+      channelDescription: 'Study reminders and break alerts',
+      importance: Importance.max,
+      priority: Priority.max,
+      visibility: NotificationVisibility.public,
+      category: AndroidNotificationCategory.reminder,
+      playSound: true,
+      enableVibration: true,
+      sound: custom,
+      ticker: 'Study Planner',
+    );
+  }
+
   /// UI থেকে নিরাপদে ডাকার জন্য। নোটিফিকেশনের ভুল কখনো স্ক্রিন আটকাবে না।
   static Future<void> syncAll(AppRepository repo) async {
     try {
@@ -52,6 +87,11 @@ class Notif {
     final s = repo.settings;
     if (!s.notifications) return;
 
+    final exact = await canScheduleExact();
+    final mode = exact
+        ? AndroidScheduleMode.exactAllowWhileIdle
+        : AndroidScheduleMode.inexactAllowWhileIdle;
+    final details = NotificationDetails(android: await _details(s.soundUri));
     final now = tz.TZDateTime.now(tz.local);
 
     // ১) দৈনিক ন্যূনতম
@@ -65,6 +105,8 @@ class Notif {
           'Today: ${repo.todayTickCount} of ${s.minDailySubjects} subjects ticked. '
               'Study more to reach your goal.',
           when,
+          details,
+          mode,
         );
       }
     }
@@ -79,29 +121,34 @@ class Notif {
           'No study in 24 hours',
           'You have not updated your study in the last 24 hours. Open the app and continue.',
           when,
+          details,
+          mode,
         );
       }
     }
   }
 
-  static Future<void> _schedule(
-      int id, String title, String body, tz.TZDateTime when) {
+  static Future<void> _schedule(int id, String title, String body,
+      tz.TZDateTime when, NotificationDetails details, AndroidScheduleMode mode) {
     return _plugin.zonedSchedule(
       id,
       title,
       body,
       when,
-      _details,
-      androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+      details,
+      androidScheduleMode: mode,
       uiLocalNotificationDateInterpretation:
           UILocalNotificationDateInterpretation.absoluteTime,
     );
   }
 
-  static Future<void> breakStarted(int minutes) => _plugin.show(
-        _breakId,
-        'Break time',
-        '$minutes minute break. Focus block complete.',
-        _details,
-      );
+  static Future<void> breakStarted(int minutes, String sound) async {
+    final details = NotificationDetails(android: await _details(sound));
+    await _plugin.show(
+      _breakId,
+      'Break time',
+      '$minutes minute break. Focus block complete.',
+      details,
+    );
+  }
 }
