@@ -1,10 +1,16 @@
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
-import '../core/dates.dart';
+import 'package:timezone/data/latest_all.dart' as tz;
+import 'package:timezone/timezone.dart' as tz;
 import '../data/app_repository.dart';
 
-/// নোটিফিকেশন। অ্যাপ খোলার সময় একবার যাচাই হয়।
-/// অ্যাপ বন্ধ থাকলে নতুন করে কিছু চেক বা পাঠানো হয় না।
+/// নোটিফিকেশন।
+/// - দৈনিক রিমাইন্ডার: নির্ধারিত সময়ে আজকের টিক সংখ্যা ন্যূনতমের কম হলে নোটিফিকেশন।
+///   এটি অ্যাপ বন্ধ থাকলেও আসে। টিক বা সেটিংস বদলালে আবার নির্ধারণ হয়।
+/// - বিরতির সতর্কবার্তা: টাইমার চলার সময়।
 class Notif {
+  static const int _dailyId = 1;
+  static const int _breakId = 2;
+
   static final FlutterLocalNotificationsPlugin _plugin =
       FlutterLocalNotificationsPlugin();
 
@@ -19,6 +25,8 @@ class Notif {
   );
 
   static Future<void> init() async {
+    tz.initializeTimeZones();
+    tz.setLocalLocation(tz.getLocation('Asia/Dhaka'));
     await _plugin.initialize(const InitializationSettings(
       android: AndroidInitializationSettings('@mipmap/ic_launcher'),
     ));
@@ -28,21 +36,35 @@ class Notif {
         ?.requestNotificationsPermission();
   }
 
-  /// নির্ধারিত সময়ের পরে, আজ কোনো পড়া না হলে রিমাইন্ডার।
-  static Future<void> showReminderIfNeeded(AppRepository repo) async {
-    if (!repo.settings.notifications) return;
-    if (DateTime.now().hour < repo.settings.reminderHour) return;
-    if (repo.studiedOn(todayKey())) return;
-    await _plugin.show(
-      1,
+  /// আজকের রিমাইন্ডার ঠিক করে।
+  /// ন্যূনতম পূরণ হয়ে গেলে বা নোটিফিকেশন বন্ধ থাকলে বাতিল হয়।
+  /// নির্ধারিত সময় পার হয়ে গেলে আজকের জন্য আর পাঠানো হয় না।
+  static Future<void> syncDailyReminder(AppRepository repo) async {
+    await _plugin.cancel(_dailyId);
+    final s = repo.settings;
+    if (!s.notifications) return;
+    if (repo.todayTickCount >= s.minDailySubjects) return;
+
+    final now = tz.TZDateTime.now(tz.local);
+    final when = tz.TZDateTime(
+        tz.local, now.year, now.month, now.day, s.reminderHour);
+    if (!when.isAfter(now)) return;
+
+    await _plugin.zonedSchedule(
+      _dailyId,
       'Study reminder',
-      'আজ এখনো কোনো অধ্যায় পড়া বা এক্সাম দেওয়া হয়নি।',
+      'Today: ${repo.todayTickCount} of ${s.minDailySubjects} subjects ticked. '
+          'Study more to reach your goal.',
+      when,
       _details,
+      androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+      uiLocalNotificationDateInterpretation:
+          UILocalNotificationDateInterpretation.absoluteTime,
     );
   }
 
   static Future<void> breakStarted(int minutes) => _plugin.show(
-        2,
+        _breakId,
         'Break time',
         '$minutes minute break. Focus block complete.',
         _details,
