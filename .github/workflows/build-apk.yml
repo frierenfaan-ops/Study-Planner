@@ -112,6 +112,34 @@ jobs:
             grep -nE "minSdk|compileSdk|targetSdk|signingConfig|V1Signing|enableV1|enableV2|Desugaring|applicationId" "$f" || true
           done
 
+      - name: Force minSdk 23 right before build
+        run: |
+          python3 - <<'PYEOF'
+          import glob, re
+          files = glob.glob('android/app/build.gradle*')
+          if not files:
+              raise SystemExit('no android/app/build.gradle file found')
+          for f in files:
+              s = open(f).read()
+              if f.endswith('.kts'):
+                  if re.search(r'minSdk\s*=', s):
+                      s = re.sub(r'minSdk\s*=\s*[^\n]+', 'minSdk = 23', s)
+                  else:
+                      # no explicit minSdk: add one inside defaultConfig (otherwise Flutter's default 24 is used)
+                      s, n = re.subn(r'defaultConfig\s*\{', 'defaultConfig {\n        minSdk = 23', s, count=1)
+                      assert n == 1, 'defaultConfig block not found in ' + f
+              else:
+                  if re.search(r'minSdkVersion\s', s):
+                      s = re.sub(r'minSdkVersion\s+[^\n]+', 'minSdkVersion 23', s)
+                  else:
+                      s, n = re.subn(r'defaultConfig\s*\{', 'defaultConfig {\n        minSdkVersion 23', s, count=1)
+                      assert n == 1, 'defaultConfig block not found in ' + f
+              open(f, 'w').write(s)
+              print('minSdk 23 set in', f)
+          PYEOF
+          echo "== minSdk lines now =="
+          grep -n "minSdk" android/app/build.gradle* || true
+
       - name: Build release APK (retry on network errors)
         run: |
           for i in 1 2 3; do
