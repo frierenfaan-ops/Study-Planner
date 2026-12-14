@@ -26,17 +26,20 @@ jobs:
             flutter create --platforms=android --org com.studyplanner --project-name study_planner .
           fi
 
+      - name: Draw app logo
+        run: |
+          pip install pillow -q
+          python3 tools/make_icon.py android/app/src/main/res
+
       - name: Patch Android config
         run: |
           python3 - <<'PYEOF'
-          import glob
+          import glob, re
 
-          # 1) Android 6.0 = API 23
+          # 1) Android 6.0 = API 23 ; desugaring for notifications
           for f in glob.glob('android/app/build.gradle*'):
               s = open(f).read()
               s = s.replace('flutter.minSdkVersion', '23')
-
-              # 2) desugaring, needed by flutter_local_notifications
               if 'coreLibraryDesugaring' not in s:
                   if f.endswith('.kts'):
                       s = s.replace('compileOptions {', 'compileOptions {\n        isCoreLibraryDesugaringEnabled = true', 1)
@@ -47,9 +50,10 @@ jobs:
               open(f, 'w').write(s)
               print('patched', f)
 
-          # 3) Permissions in the manifest
+          # 2) Manifest: app name + permissions
           m = 'android/app/src/main/AndroidManifest.xml'
           s = open(m).read()
+          s = re.sub(r'android:label="[^"]*"', 'android:label="Study Planner"', s, count=1)
           perms = '''
               <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
               <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29"/>
@@ -58,10 +62,10 @@ jobs:
           '''
           if 'MANAGE_EXTERNAL_STORAGE' not in s:
               s = s.replace('<application', perms + '    <application', 1)
-              open(m, 'w').write(s)
+          open(m, 'w').write(s)
           print('manifest ok')
           PYEOF
-          grep -n "minSdk" android/app/build.gradle* || true
+          grep -n "android:label" android/app/src/main/AndroidManifest.xml || true
 
       - run: flutter pub get
 
