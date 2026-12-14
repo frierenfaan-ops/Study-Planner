@@ -36,10 +36,10 @@ jobs:
           python3 - <<'PYEOF'
           import glob, re
 
-          # 1) Android 6.0 = API 23 ; desugaring for notifications
+          # 1) Android 5.0 = API 21 (Huawei Y6 II and other Android 5 phones) ; desugaring for notifications
           for f in glob.glob('android/app/build.gradle*'):
               s = open(f).read()
-              s = s.replace('flutter.minSdkVersion', '23')
+              s = s.replace('flutter.minSdkVersion', '21')
               if 'coreLibraryDesugaring' not in s:
                   if f.endswith('.kts'):
                       s = s.replace('compileOptions {', 'compileOptions {\n        isCoreLibraryDesugaringEnabled = true', 1)
@@ -49,6 +49,19 @@ jobs:
                       s += '\ndependencies { coreLibraryDesugaring "com.android.tools:desugar_jdk_libs:2.0.4" }\n'
               open(f, 'w').write(s)
               print('patched', f)
+
+          # 1b) Android 6 needs the v1 (JAR) signature: enable v1 + v2 for the signing config
+          for f in glob.glob('android/app/build.gradle*'):
+              s = open(f).read()
+              if 'enableV1Signing' in s or 'v1SigningEnabled' in s:
+                  continue
+              if f.endswith('.kts'):
+                  cfg = 'signingConfigs { getByName("debug") { enableV1Signing = true; enableV2Signing = true } }'
+              else:
+                  cfg = 'signingConfigs { debug { v1SigningEnabled true; v2SigningEnabled true } }'
+              s = re.sub(r'android\s*\{', 'android {\n    ' + cfg, s, count=1)
+              open(f, 'w').write(s)
+              print('v1 signing enabled in', f)
 
           # 2) Manifest: app name + permissions
           m = 'android/app/src/main/AndroidManifest.xml'
