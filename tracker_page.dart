@@ -1,0 +1,294 @@
+import 'package:flutter/material.dart';
+import '../core/dates.dart';
+import '../core/progress_calc.dart';
+import '../core/theme.dart';
+import '../core/widgets.dart';
+import '../data/app_repository.dart';
+import '../models/models.dart';
+import 'subject_editor_page.dart';
+
+class TrackerPage extends StatefulWidget {
+  final AppRepository repo;
+  final VoidCallback onChanged;
+
+  const TrackerPage({super.key, required this.repo, required this.onChanged});
+
+  @override
+  State<TrackerPage> createState() => _TrackerPageState();
+}
+
+class _TrackerPageState extends State<TrackerPage> {
+  String? _selectedId;
+
+  static const double _cell = 46;
+
+  AppRepository get repo => widget.repo;
+
+  Subject? get _subject {
+    if (repo.subjects.isEmpty) return null;
+    return repo.subjectById(_selectedId ?? '') ?? repo.subjects.first;
+  }
+
+  Future<void> _update(String chapterId, ChapterProgress p) async {
+    repo.setProgress(chapterId, p);
+    await repo.saveAll();
+    widget.onChanged();
+  }
+
+  /// পারা অবস্থা: পারি না -> আংশিক -> একদম পারি -> পারি না
+  void _cycleLevel(String cid, ChapterProgress p) {
+    final next = Level.values[(p.level.index + 1) % Level.values.length];
+    _update(cid, ChapterProgress(
+      level: next,
+      lastStudied: p.lastStudied,
+      revisions: p.revisions,
+      mcq: p.mcq,
+      exam: p.exam,
+    ));
+  }
+
+  /// শেষ পড়ার তারিখ: ট্যাপে আজ, লম্বা চাপে মুছে যাবে।
+  void _setDate(String cid, ChapterProgress p, DateTime? date) {
+    _update(cid, ChapterProgress(
+      level: p.level,
+      lastStudied: date,
+      revisions: p.revisions,
+      mcq: p.mcq,
+      exam: p.exam,
+    ));
+  }
+
+  /// রিভিশন: ট্যাপে +১ (১০ পার হলে ০), লম্বা চাপে ০।
+  void _bumpRevision(String cid, ChapterProgress p, {bool reset = false}) {
+    _update(cid, ChapterProgress(
+      level: p.level,
+      lastStudied: p.lastStudied,
+      revisions: reset ? 0 : (p.revisions + 1) % 10,
+      mcq: p.mcq,
+      exam: p.exam,
+    ));
+  }
+
+  void _toggleFlag(String cid, ChapterProgress p, {required bool mcq}) {
+    _update(cid, ChapterProgress(
+      level: p.level,
+      lastStudied: p.lastStudied,
+      revisions: p.revisions,
+      mcq: mcq ? !p.mcq : p.mcq,
+      exam: mcq ? p.exam : !p.exam,
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = _subject;
+    return Scaffold(
+      backgroundColor: kBg,
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.only(bottom: 24),
+          children: [
+            const PageHeader(
+              title: 'Chapter tracker',
+              subtitle: 'Tap a cell to update it. Long press date or revision to clear.',
+            ),
+            if (s == null)
+              const Padding(
+                padding: EdgeInsets.all(16),
+                child: Text('কোনো বিষয় নেই। সেটিংস থেকে যোগ করো।',
+                    style: TextStyle(color: kMuted)),
+              )
+            else ...[
+              SizedBox(
+                height: 38,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  children: [
+                    for (final subj in repo.subjects)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: ChoiceChip(
+                          label: Text(subj.name),
+                          selected: subj.id == s.id,
+                          onSelected: (_) => setState(() => _selectedId = subj.id),
+                          selectedColor: Color(subj.color).withValues(alpha: 0.3),
+                          backgroundColor: kSurface2,
+                          side: BorderSide(color: kBorder),
+                          labelStyle: const TextStyle(color: kText, fontSize: 12),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 10),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: Panel(
+                  padding: const EdgeInsets.fromLTRB(8, 10, 8, 10),
+                  child: Column(
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'Progress ${pct(repo.subjectPercent(s))}',
+                              style: TextStyle(
+                                  color: Color(s.color), fontSize: 13, fontWeight: FontWeight.w600),
+                            ),
+                          ),
+                          TextButton.icon(
+                            onPressed: () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => SubjectEditorPage(
+                                  repo: repo,
+                                  subject: s,
+                                  onChanged: widget.onChanged,
+                                ),
+                              ),
+                            ),
+                            icon: const Icon(Icons.edit_outlined, size: 16),
+                            label: const Text('Chapters'),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          const Expanded(
+                            child: Text('Chapter', style: TextStyle(color: kMuted, fontSize: 11)),
+                          ),
+                          _head('Level'),
+                          _head('Last'),
+                          _head('Rev'),
+                          _head('MCQ'),
+                          _head('Exam'),
+                        ],
+                      ),
+                      const Divider(color: kBorder, height: 12),
+                      for (final c in s.chapters) _row(c),
+                      if (s.chapters.isEmpty)
+                        const Padding(
+                          padding: EdgeInsets.all(12),
+                          child: Text('এই বিষয়ে কোনো অধ্যায় নেই।',
+                              style: TextStyle(color: kMuted)),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _head(String t) => SizedBox(
+        width: _cell,
+        child: Text(t,
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: kMuted, fontSize: 11)),
+      );
+
+  Widget _row(Chapter c) {
+    final p = repo.progressOf(c.id);
+    final mature = p.isMature;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(c.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: kText, fontSize: 13)),
+                Text(
+                  mature ? 'Mature' : pct(p.score * 100),
+                  style: TextStyle(color: mature ? kOk : kMuted, fontSize: 11),
+                ),
+              ],
+            ),
+          ),
+          _levelCell(c.id, p),
+          _cellBox(
+            onTap: () => _setDate(c.id, p, p.lastStudied == null ? dayOnly(DateTime.now()) : p.lastStudied),
+            onLongPress: () => _setDate(c.id, p, null),
+            child: Text(
+              p.lastStudied == null ? '—' : shortDate(p.lastStudied!),
+              style: const TextStyle(color: kText, fontSize: 11),
+            ),
+            on: p.lastStudied != null,
+          ),
+          _cellBox(
+            onTap: () => _bumpRevision(c.id, p),
+            onLongPress: () => _bumpRevision(c.id, p, reset: true),
+            child: Text(toBn(p.revisions),
+                style: const TextStyle(color: kText, fontSize: 13)),
+            on: p.revisions >= ChapterProgress.minRevisionsForFull,
+          ),
+          _cellBox(
+            onTap: () => _toggleFlag(c.id, p, mcq: true),
+            child: _check(p.mcq),
+            on: p.mcq,
+          ),
+          _cellBox(
+            onTap: () => _toggleFlag(c.id, p, mcq: false),
+            child: _check(p.exam),
+            on: p.exam,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _levelCell(String cid, ChapterProgress p) {
+    final label = switch (p.level) {
+      Level.full => '✓',
+      Level.partial => '½',
+      Level.none => '–',
+    };
+    final color = switch (p.level) {
+      Level.full => kOk,
+      Level.partial => kWarn,
+      Level.none => kMuted,
+    };
+    return _cellBox(
+      onTap: () => _cycleLevel(cid, p),
+      on: p.level != Level.none,
+      child: Text(label, style: TextStyle(color: color, fontSize: 15, fontWeight: FontWeight.w600)),
+    );
+  }
+
+  Widget _check(bool on) => on
+      ? const Icon(Icons.check, size: 16, color: kOk)
+      : const Icon(Icons.remove, size: 14, color: kMuted);
+
+  Widget _cellBox({
+    required VoidCallback onTap,
+    VoidCallback? onLongPress,
+    required Widget child,
+    required bool on,
+  }) {
+    return GestureDetector(
+      onTap: onTap,
+      onLongPress: onLongPress,
+      child: Container(
+        width: _cell - 2,
+        height: 38,
+        margin: const EdgeInsets.symmetric(horizontal: 1),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: on ? kOk.withValues(alpha: 0.12) : kSurface2,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: kBorder),
+        ),
+        child: child,
+      ),
+    );
+  }
+}

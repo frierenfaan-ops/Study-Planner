@@ -1,0 +1,202 @@
+import 'package:flutter/material.dart';
+import '../core/dates.dart';
+import '../core/theme.dart';
+import '../core/widgets.dart';
+import '../data/app_repository.dart';
+import '../data/storage.dart';
+import '../models/models.dart';
+import '../services/export.dart';
+import 'subject_editor_page.dart';
+
+class SettingsPage extends StatefulWidget {
+  final AppRepository repo;
+  final VoidCallback onChanged;
+
+  const SettingsPage({super.key, required this.repo, required this.onChanged});
+
+  @override
+  State<SettingsPage> createState() => _SettingsPageState();
+}
+
+class _SettingsPageState extends State<SettingsPage> {
+  AppRepository get repo => widget.repo;
+  AppSettings get st => repo.settings;
+
+  Future<void> _saveAndRefresh() async {
+    await repo.saveAll();
+    widget.onChanged();
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _pickStartDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: parseKey(st.startDate),
+      firstDate: DateTime(2024),
+      lastDate: DateTime.now(),
+    );
+    if (picked == null) return;
+    st.startDate = dateKey(picked);
+    await _saveAndRefresh();
+  }
+
+  Future<void> _addSubject() async {
+    final id = newId();
+    final subject = Subject(
+      id: id,
+      name: 'নতুন বিষয়',
+      color: kSubjectColors[repo.subjects.length % kSubjectColors.length],
+    );
+    repo.subjects.add(subject);
+    repo.routine.add(id);
+    await repo.saveAll();
+    widget.onChanged();
+    if (!mounted) return;
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => SubjectEditorPage(
+          repo: repo,
+          subject: subject,
+          onChanged: widget.onChanged,
+        ),
+      ),
+    );
+    if (mounted) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: kBg,
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.only(bottom: 24),
+          children: [
+            const PageHeader(title: 'Settings'),
+            _section('Appearance and reminders'),
+            _panel([
+              SwitchListTile(
+                title: const Text('Dark theme', style: TextStyle(color: kText)),
+                value: st.darkTheme,
+                onChanged: (v) {
+                  st.darkTheme = v;
+                  _saveAndRefresh();
+                },
+              ),
+              SwitchListTile(
+                title: const Text('Reminder notifications', style: TextStyle(color: kText)),
+                subtitle: const Text('Shown when nothing was studied today',
+                    style: TextStyle(color: kMuted, fontSize: 12)),
+                value: st.notifications,
+                onChanged: (v) {
+                  st.notifications = v;
+                  _saveAndRefresh();
+                },
+              ),
+              ListTile(
+                title: const Text('Reminder time', style: TextStyle(color: kText)),
+                trailing: DropdownButton<int>(
+                  dropdownColor: kSurface2,
+                  value: st.reminderHour,
+                  underline: const SizedBox.shrink(),
+                  style: const TextStyle(color: kText),
+                  items: [
+                    for (var h = 16; h <= 23; h++)
+                      DropdownMenuItem(value: h, child: Text('${toBn(two(h))}:${toBn('00')}')),
+                  ],
+                  onChanged: (v) {
+                    if (v == null) return;
+                    st.reminderHour = v;
+                    _saveAndRefresh();
+                  },
+                ),
+              ),
+              ListTile(
+                title: const Text('Tracking start date', style: TextStyle(color: kText)),
+                subtitle: const Text('Discipline score counts from this day',
+                    style: TextStyle(color: kMuted, fontSize: 12)),
+                trailing: Text(shortDate(parseKey(st.startDate)),
+                    style: const TextStyle(color: kText)),
+                onTap: _pickStartDate,
+              ),
+            ]),
+            _section('Subjects and chapters'),
+            _panel([
+              for (final s in repo.subjects)
+                ListTile(
+                  leading: CircleAvatar(radius: 6, backgroundColor: Color(s.color)),
+                  title: Text(s.name, style: const TextStyle(color: kText)),
+                  subtitle: Text('${toBn(s.chapters.length)} chapters',
+                      style: const TextStyle(color: kMuted, fontSize: 12)),
+                  trailing: const Icon(Icons.chevron_right, color: kMuted),
+                  onTap: () async {
+                    await Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => SubjectEditorPage(
+                          repo: repo,
+                          subject: s,
+                          onChanged: widget.onChanged,
+                        ),
+                      ),
+                    );
+                    if (mounted) setState(() {});
+                  },
+                ),
+              ListTile(
+                leading: const Icon(Icons.add, color: kAccent),
+                title: const Text('Add subject', style: TextStyle(color: kAccent)),
+                onTap: _addSubject,
+              ),
+            ]),
+            _section('Backup and export'),
+            _panel([
+              ListTile(
+                leading: const Icon(Icons.ios_share, color: kMuted),
+                title: const Text('Share backup (JSON)', style: TextStyle(color: kText)),
+                subtitle: const Text('Save to Google Drive or any app',
+                    style: TextStyle(color: kMuted, fontSize: 12)),
+                onTap: () async {
+                  await shareBackup();
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.table_chart_outlined, color: kMuted),
+                title: const Text('Export progress (CSV)', style: TextStyle(color: kText)),
+                subtitle: const Text('Opens in Excel',
+                    style: TextStyle(color: kMuted, fontSize: 12)),
+                onTap: () async {
+                  await exportProgressCsv(repo);
+                },
+              ),
+            ]),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+              child: Text(
+                'Data folder: $kDataFolder\nData stays here even after the app is uninstalled.',
+                style: const TextStyle(color: kMuted, fontSize: 11),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _section(String t) => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 18, 16, 8),
+        child: Text(t, style: const TextStyle(color: kMuted, fontSize: 13)),
+      );
+
+  Widget _panel(List<Widget> children) => Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: Panel(
+          padding: EdgeInsets.zero,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: children,
+          ),
+        ),
+      );
+}
