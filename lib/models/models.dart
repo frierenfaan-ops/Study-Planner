@@ -46,12 +46,14 @@ class AppSettings {
   bool darkTheme;
   bool notifications;
   int reminderHour;
+  int minDailySubjects;
   String startDate;
 
   AppSettings({
     this.darkTheme = true,
     this.notifications = true,
     this.reminderHour = 21,
+    this.minDailySubjects = 7,
     String? startDate,
   }) : startDate = startDate ?? todayKey();
 
@@ -59,6 +61,7 @@ class AppSettings {
         darkTheme: (j['darkTheme'] ?? true) as bool,
         notifications: (j['notifications'] ?? true) as bool,
         reminderHour: ((j['reminderHour'] ?? 21) as num).toInt(),
+        minDailySubjects: ((j['minDailySubjects'] ?? 7) as num).toInt(),
         startDate: j['startDate'] as String?,
       );
 
@@ -66,6 +69,7 @@ class AppSettings {
         'darkTheme': darkTheme,
         'notifications': notifications,
         'reminderHour': reminderHour,
+        'minDailySubjects': minDailySubjects,
         'startDate': startDate,
       };
 }
