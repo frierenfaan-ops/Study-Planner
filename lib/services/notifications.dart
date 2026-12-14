@@ -39,7 +39,14 @@ class Notif {
   }
 
   /// সব রিমাইন্ডার নতুন করে ঠিক করে। টিক, সেটিংস বা পড়া বদলালে ডাকতে হবে।
+  /// UI থেকে নিরাপদে ডাকার জন্য। নোটিফিকেশনের ভুল কখনো স্ক্রিন আটকাবে না।
   static Future<void> syncAll(AppRepository repo) async {
+    try {
+      await _sync(repo);
+    } catch (_) {}
+  }
+
+  static Future<void> _sync(AppRepository repo) async {
     await _plugin.cancel(_dailyId);
     await _plugin.cancel(_idleId);
     final s = repo.settings;
