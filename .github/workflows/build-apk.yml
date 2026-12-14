@@ -39,7 +39,7 @@ jobs:
           # 1) Android 5.0 = API 21 (Huawei Y6 II and other Android 5 phones) ; desugaring for notifications
           for f in glob.glob('android/app/build.gradle*'):
               s = open(f).read()
-              s = s.replace('flutter.minSdkVersion', '21')
+              s = s.replace('flutter.minSdkVersion', '23')
               if 'coreLibraryDesugaring' not in s:
                   if f.endswith('.kts'):
                       s = s.replace('compileOptions {', 'compileOptions {\n        isCoreLibraryDesugaringEnabled = true', 1)
@@ -75,6 +75,13 @@ jobs:
               <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>
               <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
           '''
+          # Some androidx libraries declare minSdk 24 and make the APK Android 7+ only.
+          # Allow them to be overridden so the app keeps minSdk 23 (Android 6).
+          if 'xmlns:tools' not in s:
+              s = s.replace('<manifest xmlns:android="http://schemas.android.com/apk/res/android"',
+                            '<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools"', 1)
+          if 'overrideLibrary' not in s:
+              s = s.replace('<application', '<uses-sdk tools:overrideLibrary="androidx.window,androidx.window.extensions,androidx.window.sidecar"/>\n    <application', 1)
           if 'MANAGE_EXTERNAL_STORAGE' not in s:
               s = s.replace('<application', perms + '    <application', 1)
           # Android 10 (API 29): allow writing to Documents/ with legacy storage
@@ -105,7 +112,14 @@ jobs:
             grep -nE "minSdk|compileSdk|targetSdk|signingConfig|V1Signing|enableV1|enableV2|Desugaring|applicationId" "$f" || true
           done
 
-      - run: flutter build apk --release
+      - name: Build release APK (retry on network errors)
+        run: |
+          for i in 1 2 3; do
+            if flutter build apk --release; then exit 0; fi
+            echo "Build attempt $i failed, waiting before retry..."
+            sleep 90
+          done
+          exit 1
 
       - name: Diagnose APK (for install errors)
         if: always()
