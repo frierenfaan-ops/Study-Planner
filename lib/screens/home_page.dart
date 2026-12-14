@@ -27,9 +27,9 @@ class HomePage extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Row(
               children: [
-                Expanded(child: _stat('Overall', pct(repo.overallPercent), kAccent)),
+                Expanded(child: _stat('Overall (chapters)', pct(repo.overallPercent), kAccent)),
                 const SizedBox(width: 10),
-                Expanded(child: _stat('Discipline', pct(repo.disciplinePercent), kOk)),
+                Expanded(child: _stat('Discipline (daily ticks)', pct(repo.disciplinePercent), kOk)),
               ],
             ),
           ),
@@ -45,6 +45,25 @@ class HomePage extends StatelessWidget {
                     '${toBn(weekMinutes ~/ 60)}h ${toBn(weekMinutes % 60)}m',
                     style: const TextStyle(
                         color: kText, fontSize: 16, fontWeight: FontWeight.w600),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Panel(
+              child: Row(
+                children: [
+                  const Text('Today, subjects ticked', style: TextStyle(color: kMuted)),
+                  const Spacer(),
+                  Text(
+                    '${toBn(repo.todayTickCount)} / ${toBn(repo.settings.minDailySubjects)}',
+                    style: TextStyle(
+                      color: repo.todayTickCount >= repo.settings.minDailySubjects ? kOk : kWarn,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ],
               ),
