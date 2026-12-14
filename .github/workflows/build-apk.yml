@@ -97,6 +97,21 @@ jobs:
 
       - run: flutter build apk --release
 
+      - name: Diagnose APK (for install errors)
+        if: always()
+        run: |
+          APK=build/app/outputs/flutter-apk/app-release.apk
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          echo "== file =="; ls -la "$APK" || true
+          echo "== badging (sdk range, permissions, activity) =="
+          "$BT/aapt" dump badging "$APK" | grep -E "sdkVersion|targetSdk|package:|launchable|uses-permission|native-code" || true
+          echo "== signature (v1/v2/v3) =="
+          "$BT/apksigner" verify --verbose --print-certs "$APK" || true
+          echo "== manifest tree (first 40 lines) =="
+          "$BT/aapt" dump xmltree "$APK" AndroidManifest.xml | head -40 || true
+          echo "== native libs =="
+          unzip -l "$APK" | grep "\.so" | head -20 || true
+
       - uses: actions/upload-artifact@v5
         with:
           name: study-planner-apk
