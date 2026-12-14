@@ -98,6 +98,7 @@ class _TimerPageState extends State<TimerPage> {
     if (sid == null) return;
     repo.addMinutes(todayKey(), sid, _focusMin);
     repo.saveAll();
+    Notif.syncAll(repo);
     widget.onChanged();
   }
 
