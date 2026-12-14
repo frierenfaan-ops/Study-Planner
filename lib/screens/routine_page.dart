@@ -6,6 +6,8 @@ import '../data/app_repository.dart';
 import '../models/models.dart';
 import '../services/notifications.dart';
 
+/// রুটিন ছক: সারিতে বিষয়, কলামে দিন। ঘরে ট্যাপ করলে টিক বসে বা সরে।
+/// নিচের সারিতে প্রতিদিন কতটি বিষয়ে টিক পড়েছে, তা দেখায়।
 class RoutinePage extends StatefulWidget {
   final AppRepository repo;
   final VoidCallback onChanged;
@@ -17,42 +19,64 @@ class RoutinePage extends StatefulWidget {
 }
 
 class _RoutinePageState extends State<RoutinePage> {
-  /// 0 = এই সপ্তাহ, 1 = আগের সপ্তাহ ...
-  int _weekOffset = 0;
+  static const double _labelWidth = 96;
+  static const double _cellWidth = 40;
+  static const double _cellHeight = 44;
 
-  static const double _cell = 32;
-  static const double _gap = 1;
+  int _weekOffset = 0;
+  final ScrollController _scroll = ScrollController();
 
   AppRepository get repo => widget.repo;
 
-  List<DateTime> get _days {
-    final end = dayOnly(DateTime.now()).subtract(Duration(days: 7 * _weekOffset));
-    return List.generate(7, (i) => end.subtract(Duration(days: 6 - i)));
+  @override
+  void initState() {
+    super.initState();
+    // শুরুতে সবচেয়ে নতুন দিনগুলো দেখাবে।
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_scroll.hasClients) _scroll.jumpTo(_scroll.position.maxScrollExtent);
+    });
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  Future<void> _commit() async {
+    await repo.saveAll();
+    await Notif.syncAll(repo);
+    widget.onChanged();
+  }
+
+  void _locked() {
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+      content: Text('Locked. Routine can be changed for 24 hours after the day ends.'),
+    ));
   }
 
   Future<void> _toggle(String key, String subjectId) async {
+    if (!repo.canEditDay(key)) {
+      _locked();
+      return;
+    }
     repo.toggleTick(key, subjectId);
-    await repo.saveAll();
-    await Notif.syncDailyReminder(repo);
-    widget.onChanged();
+    await _commit();
   }
 
-  Future<void> _removeRow(String subjectId) async {
+  Future<void> _remove(String subjectId) async {
     repo.routine.remove(subjectId);
-    await repo.saveAll();
-    await Notif.syncDailyReminder(repo);
-    widget.onChanged();
+    await _commit();
   }
 
-  Future<void> _addRow(String subjectId) async {
+  Future<void> _add(String subjectId) async {
     repo.routine.add(subjectId);
-    await repo.saveAll();
-    await Notif.syncDailyReminder(repo);
-    widget.onChanged();
+    await _commit();
   }
 
   void _pickSubject() {
-    final available = repo.subjects.where((s) => !repo.routine.contains(s.id)).toList();
+    final available =
+        repo.subjects.where((s) => !repo.routine.contains(s.id)).toList();
     showModalBottomSheet(
       context: context,
       backgroundColor: kSurface,
@@ -60,8 +84,7 @@ class _RoutinePageState extends State<RoutinePage> {
         if (available.isEmpty) {
           return const Padding(
             padding: EdgeInsets.all(24),
-            child: Text('সব বিষয় ছকে যোগ করা আছে।',
-                style: TextStyle(color: kMuted)),
+            child: Text('সব বিষয় ছকে যোগ করা আছে।', style: TextStyle(color: kMuted)),
           );
         }
         return ListView(
@@ -73,7 +96,7 @@ class _RoutinePageState extends State<RoutinePage> {
                 title: Text(s.name, style: const TextStyle(color: kText)),
                 onTap: () {
                   Navigator.pop(ctx);
-                  _addRow(s.id);
+                  _add(s.id);
                 },
               ),
           ],
@@ -84,147 +107,212 @@ class _RoutinePageState extends State<RoutinePage> {
 
   @override
   Widget build(BuildContext context) {
-    final days = _days;
     final today = dayOnly(DateTime.now());
+    final end = today.subtract(Duration(days: 7 * _weekOffset));
+    final days = List.generate(7, (i) => end.subtract(Duration(days: 6 - i)));
     final rows = repo.routineSubjects;
-    final rangeLabel =
-        '${shortDate(days.first)} – ${shortDate(days.last)}';
+    final target = repo.settings.minDailySubjects;
+    final range = '${shortDate(days.first)} – ${shortDate(days.last)}';
 
-    return Scaffold(
-      backgroundColor: kBg,
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.only(bottom: 24),
-          children: [
-            const PageHeader(
-              title: 'Routine',
-              subtitle: 'Tap a cell to mark a subject as studied that day',
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Panel(
-                child: Row(
-                  children: [
-                    IconButton(
-                      icon: const Icon(Icons.chevron_left, color: kText),
-                      onPressed: () => setState(() => _weekOffset++),
-                    ),
-                    Expanded(
-                      child: Text(rangeLabel,
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(color: kText, fontSize: 14)),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.add_circle_outline, color: kAccent),
-                      tooltip: 'Add subject',
-                      onPressed: _pickSubject,
-                    ),
-                    IconButton(
-                      icon: Icon(Icons.chevron_right,
-                          color: _weekOffset > 0 ? kText : kBorder),
-                      onPressed: _weekOffset > 0
-                          ? () => setState(() => _weekOffset--)
-                          : null,
-                    ),
-                  ],
-                ),
+    return SafeArea(
+      child: ListView(
+        padding: const EdgeInsets.only(bottom: 24),
+        children: [
+          const PageHeader(
+            title: 'Routine',
+            subtitle: 'Tap a cell to tick. Long press a subject to remove it.',
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Panel(
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+              child: Row(
+                children: [
+                  IconButton(
+                    icon: const Icon(Icons.chevron_left, color: kText),
+                    onPressed: () => setState(() => _weekOffset++),
+                  ),
+                  Expanded(
+                    child: Text(range,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(color: kText, fontSize: 14)),
+                  ),
+                  IconButton(
+                    icon: Icon(Icons.chevron_right,
+                        color: _weekOffset > 0 ? kText : kBorder),
+                    onPressed:
+                        _weekOffset > 0 ? () => setState(() => _weekOffset--) : null,
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.add_circle_outline, color: kAccent),
+                    tooltip: 'Add subject',
+                    onPressed: _pickSubject,
+                  ),
+                ],
               ),
             ),
-            const SizedBox(height: 10),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: Panel(
-                padding: const EdgeInsets.fromLTRB(8, 10, 8, 10),
-                child: Column(
-                  children: [
-                    Row(
-                      children: [
-                        const Expanded(
-                          child: Text('Subject',
-                              style: TextStyle(color: kMuted, fontSize: 12)),
-                        ),
-                        for (final d in days)
-                          SizedBox(
-                            width: _cell + _gap * 2,
-                            child: Column(
-                              children: [
-                                Text(weekdayShort(d),
-                                    style: const TextStyle(color: kMuted, fontSize: 10)),
-                                Text(toBn(two(d.day)),
-                                    style: TextStyle(
-                                        color: d == today ? kAccent : kText,
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w600)),
-                              ],
-                            ),
-                          ),
-                      ],
+          ),
+          const SizedBox(height: 10),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Panel(
+              padding: const EdgeInsets.fromLTRB(4, 10, 4, 10),
+              child: rows.isEmpty
+                  ? const Padding(
+                      padding: EdgeInsets.all(12),
+                      child: Text('ছকে কোনো বিষয় নেই। + চাপো।',
+                          style: TextStyle(color: kMuted)),
+                    )
+                  : SingleChildScrollView(
+                      controller: _scroll,
+                      scrollDirection: Axis.horizontal,
+                      child: _table(rows, days, today, target),
                     ),
-                    const SizedBox(height: 6),
-                    if (rows.isEmpty)
-                      const Padding(
-                        padding: EdgeInsets.all(16),
-                        child: Text('ছকে কোনো বিষয় নেই। + চাপো।',
-                            style: TextStyle(color: kMuted)),
-                      ),
-                    for (final s in rows)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 2),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: GestureDetector(
-                                onLongPress: () => _removeRow(s.id),
-                                child: Text(
-                                  s.name,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(color: kText, fontSize: 12),
-                                ),
-                              ),
-                            ),
-                            for (final d in days) _cellFor(s, d, today),
-                          ],
-                        ),
-                      ),
-                    if (rows.isNotEmpty)
-                      const Padding(
-                        padding: EdgeInsets.only(top: 8),
-                        child: Text('Long press a subject name to remove it from the routine.',
-                            style: TextStyle(color: kMuted, fontSize: 11)),
-                      ),
-                  ],
-                ),
-              ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
 
-  Widget _cellFor(Subject s, DateTime d, DateTime today) {
+  Widget _table(
+    List<Subject> rows,
+    List<DateTime> days,
+    DateTime today,
+    int target,
+  ) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // দিনের শিরোনাম
+        Row(
+          children: [
+            const SizedBox(
+              width: _labelWidth,
+              child: Padding(
+                padding: EdgeInsets.only(left: 8),
+                child: Text('Subject', style: TextStyle(color: kMuted, fontSize: 12)),
+              ),
+            ),
+            for (final d in days)
+              SizedBox(
+                width: _cellWidth,
+                child: Column(
+                  children: [
+                    Text(weekdayShort(d),
+                        style: const TextStyle(color: kMuted, fontSize: 10)),
+                    Text(toBn(two(d.day)),
+                        style: TextStyle(
+                          color: d == today ? kAccent : kText,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        )),
+                  ],
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        // বিষয়ের সারি
+        for (final s in rows)
+          Row(
+            children: [
+              SizedBox(
+                width: _labelWidth,
+                height: _cellHeight,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onLongPress: () => _remove(s.id),
+                  child: Padding(
+                    padding: const EdgeInsets.only(left: 8),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        s.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: kText, fontSize: 12),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              for (final d in days) _cellBox(s, d, today),
+            ],
+          ),
+        const SizedBox(height: 6),
+        // প্রতিদিনের মোট টিক
+        Row(
+          children: [
+            const SizedBox(
+              width: _labelWidth,
+              child: Padding(
+                padding: EdgeInsets.only(left: 8),
+                child: Text('Total', style: TextStyle(color: kMuted, fontSize: 12)),
+              ),
+            ),
+            for (final d in days)
+              SizedBox(
+                width: _cellWidth,
+                child: Center(
+                  child: Builder(builder: (_) {
+                    final key = dateKey(d);
+                    final count = rows.where((s) => repo.isTicked(key, s.id)).length;
+                    final ok = target > 0 && count >= target;
+                    return Text(
+                      toBn(count),
+                      style: TextStyle(
+                        color: ok ? kOk : kMuted,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    );
+                  }),
+                ),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _cellBox(Subject s, DateTime d, DateTime today) {
     final key = dateKey(d);
     final future = d.isAfter(today);
     final on = repo.isTicked(key, s.id);
     final color = Color(s.color);
-    return GestureDetector(
-      onTap: future ? null : () => _toggle(key, s.id),
-      child: Container(
-        width: _cell,
-        height: _cell,
-        margin: const EdgeInsets.all(_gap),
-        decoration: BoxDecoration(
-          color: on ? color.withValues(alpha: 0.25) : kSurface2,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: on ? color : kBorder),
+    final locked = !repo.canEditDay(key);
+
+    return SizedBox(
+      width: _cellWidth,
+      height: _cellHeight,
+      child: Padding(
+        padding: const EdgeInsets.all(3),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(8),
+            onTap: future
+                ? null
+                : locked
+                    ? _locked
+                    : () => _toggle(key, s.id),
+            child: Ink(
+              decoration: BoxDecoration(
+                color: on ? color.withValues(alpha: 0.25) : kSurface2,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: on ? color : kBorder),
+              ),
+              child: Center(
+                child: on
+                    ? Icon(Icons.check, size: 16, color: color)
+                    : Icon(Icons.remove,
+                        size: 12,
+                        color: (future || locked) ? kBorder : kMuted),
+              ),
+            ),
+          ),
         ),
-        alignment: Alignment.center,
-        child: on
-            ? Icon(Icons.check, size: 16, color: color)
-            : (future
-                ? const SizedBox.shrink()
-                : const Icon(Icons.remove, size: 12, color: kMuted)),
       ),
     );
   }
