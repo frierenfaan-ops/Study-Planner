@@ -3,13 +3,15 @@ import 'package:timezone/data/latest_all.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
 import '../data/app_repository.dart';
 
-/// নোটিফিকেশন।
-/// - দৈনিক রিমাইন্ডার: নির্ধারিত সময়ে আজকের টিক সংখ্যা ন্যূনতমের কম হলে নোটিফিকেশন।
-///   এটি অ্যাপ বন্ধ থাকলেও আসে। টিক বা সেটিংস বদলালে আবার নির্ধারণ হয়।
-/// - বিরতির সতর্কবার্তা: টাইমার চলার সময়।
+/// নোটিফিকেশন তিন ধরনের:
+/// 1) দৈনিক ন্যূনতম: নির্ধারিত সময়ে আজকের টিক সংখ্যা লক্ষ্যের কম হলে।
+/// 2) ২৪ ঘণ্টা নিষ্ক্রিয়: শেষ কাজের ২৪ ঘণ্টা পরে কোনো কাজ না হলে।
+/// 3) বিরতি: টাইমারের ফোকাস ব্লক শেষ হলে।
+/// ১ ও ২ অ্যাপ বন্ধ থাকলেও ফোনের শিডিউল থেকে আসে।
 class Notif {
   static const int _dailyId = 1;
   static const int _breakId = 2;
+  static const int _idleId = 3;
 
   static final FlutterLocalNotificationsPlugin _plugin =
       FlutterLocalNotificationsPlugin();
@@ -36,25 +38,51 @@ class Notif {
         ?.requestNotificationsPermission();
   }
 
-  /// আজকের রিমাইন্ডার ঠিক করে।
-  /// ন্যূনতম পূরণ হয়ে গেলে বা নোটিফিকেশন বন্ধ থাকলে বাতিল হয়।
-  /// নির্ধারিত সময় পার হয়ে গেলে আজকের জন্য আর পাঠানো হয় না।
-  static Future<void> syncDailyReminder(AppRepository repo) async {
+  /// সব রিমাইন্ডার নতুন করে ঠিক করে। টিক, সেটিংস বা পড়া বদলালে ডাকতে হবে।
+  static Future<void> syncAll(AppRepository repo) async {
     await _plugin.cancel(_dailyId);
+    await _plugin.cancel(_idleId);
     final s = repo.settings;
     if (!s.notifications) return;
-    if (repo.todayTickCount >= s.minDailySubjects) return;
 
     final now = tz.TZDateTime.now(tz.local);
-    final when = tz.TZDateTime(
-        tz.local, now.year, now.month, now.day, s.reminderHour);
-    if (!when.isAfter(now)) return;
 
-    await _plugin.zonedSchedule(
-      _dailyId,
-      'Study reminder',
-      'Today: ${repo.todayTickCount} of ${s.minDailySubjects} subjects ticked. '
-          'Study more to reach your goal.',
+    // ১) দৈনিক ন্যূনতম
+    if (repo.todayTickCount < s.minDailySubjects) {
+      final when = tz.TZDateTime(
+          tz.local, now.year, now.month, now.day, s.reminderHour);
+      if (when.isAfter(now)) {
+        await _schedule(
+          _dailyId,
+          'Study reminder',
+          'Today: ${repo.todayTickCount} of ${s.minDailySubjects} subjects ticked. '
+              'Study more to reach your goal.',
+          when,
+        );
+      }
+    }
+
+    // ২) ২৪ ঘণ্টা কোনো কাজ না হলে
+    final last = s.lastActivity;
+    if (last != null) {
+      final when = tz.TZDateTime.from(last.add(const Duration(hours: 24)), tz.local);
+      if (when.isAfter(now)) {
+        await _schedule(
+          _idleId,
+          'No study in 24 hours',
+          'You have not updated your study in the last 24 hours. Open the app and continue.',
+          when,
+        );
+      }
+    }
+  }
+
+  static Future<void> _schedule(
+      int id, String title, String body, tz.TZDateTime when) {
+    return _plugin.zonedSchedule(
+      id,
+      title,
+      body,
       when,
       _details,
       androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
