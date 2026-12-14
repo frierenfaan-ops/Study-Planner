@@ -21,6 +21,8 @@ class StudyPlannerApp extends StatefulWidget {
 class _StudyPlannerAppState extends State<StudyPlannerApp>
     with WidgetsBindingObserver {
   final AppRepository _repo = AppRepository();
+  final GlobalKey<ScaffoldMessengerState> _messenger =
+      GlobalKey<ScaffoldMessengerState>();
   _Stage _stage = _Stage.checking;
   String? _error;
   bool _busy = false;
@@ -58,6 +60,13 @@ class _StudyPlannerAppState extends State<StudyPlannerApp>
       await _repo.load();
       _error = null;
       if (mounted) setState(() => _stage = _Stage.ready);
+      if (_repo.restored) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _messenger.currentState?.showSnackBar(const SnackBar(
+            content: Text('Previous data restored from Documents/StudyPlanner'),
+          ));
+        });
+      }
       await _startNotifications();
     } catch (e) {
       _error = e.toString();
@@ -71,7 +80,7 @@ class _StudyPlannerAppState extends State<StudyPlannerApp>
   Future<void> _startNotifications() async {
     try {
       await Notif.init();
-      await Notif.showReminderIfNeeded(_repo);
+      await Notif.syncDailyReminder(_repo);
     } catch (_) {}
   }
 
@@ -156,6 +165,7 @@ class _StudyPlannerAppState extends State<StudyPlannerApp>
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'Study Planner',
+      scaffoldMessengerKey: _messenger,
       debugShowCheckedModeBanner: false,
       theme: buildLightTheme(),
       darkTheme: buildDarkTheme(),
