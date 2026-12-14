@@ -82,9 +82,9 @@ jobs:
 
       - run: flutter analyze --no-fatal-infos || true
 
-      - run: flutter build apk --release --split-per-abi
+      - run: flutter build apk --release
 
       - uses: actions/upload-artifact@v5
         with:
           name: study-planner-apk
-          path: build/app/outputs/flutter-apk/app-*-release.apk
+          path: build/app/outputs/flutter-apk/app-release.apk
