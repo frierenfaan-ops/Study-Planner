@@ -91,9 +91,19 @@ jobs:
           mkdir -p android/app/src/main/kotlin/com/studyplanner/study_planner
           cp tools/MainActivity.kt android/app/src/main/kotlin/com/studyplanner/study_planner/MainActivity.kt
 
+      - name: Remove default test folder
+        run: rm -rf test
+
       - run: flutter pub get
 
       - run: flutter analyze --no-fatal-infos || true
+
+      - name: Show patched Gradle settings
+        run: |
+          for f in android/app/build.gradle*; do
+            echo "== $f =="
+            grep -nE "minSdk|compileSdk|targetSdk|signingConfig|V1Signing|enableV1|enableV2|Desugaring|applicationId" "$f" || true
+          done
 
       - run: flutter build apk --release
 
