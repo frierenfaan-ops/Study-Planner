@@ -1,0 +1,75 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Create Android project if missing
+        run: |
+          if [ ! -d android ]; then
+            flutter create --platforms=android --org com.studyplanner --project-name study_planner .
+          fi
+
+      - name: Patch Android config
+        run: |
+          python3 - <<'PYEOF'
+          import glob
+
+          # 1) Android 6.0 = API 23
+          for f in glob.glob('android/app/build.gradle*'):
+              s = open(f).read()
+              s = s.replace('flutter.minSdkVersion', '23')
+
+              # 2) desugaring, needed by flutter_local_notifications
+              if 'coreLibraryDesugaring' not in s:
+                  if f.endswith('.kts'):
+                      s = s.replace('compileOptions {', 'compileOptions {\n        isCoreLibraryDesugaringEnabled = true', 1)
+                      s += '\ndependencies { coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.0.4") }\n'
+                  else:
+                      s = s.replace('compileOptions {', 'compileOptions {\n        coreLibraryDesugaringEnabled true', 1)
+                      s += '\ndependencies { coreLibraryDesugaring "com.android.tools:desugar_jdk_libs:2.0.4" }\n'
+              open(f, 'w').write(s)
+              print('patched', f)
+
+          # 3) Permissions in the manifest
+          m = 'android/app/src/main/AndroidManifest.xml'
+          s = open(m).read()
+          perms = '''
+              <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
+              <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29"/>
+              <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"/>
+              <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+          '''
+          if 'MANAGE_EXTERNAL_STORAGE' not in s:
+              s = s.replace('<application', perms + '    <application', 1)
+              open(m, 'w').write(s)
+          print('manifest ok')
+          PYEOF
+          grep -n "minSdk" android/app/build.gradle* || true
+
+      - run: flutter pub get
+
+      - run: flutter analyze --no-fatal-infos || true
+
+      - run: flutter build apk --release
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: study-planner-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
