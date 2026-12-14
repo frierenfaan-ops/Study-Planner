@@ -25,7 +25,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
   Future<void> _saveAndRefresh() async {
     await repo.saveAll();
-    await Notif.syncDailyReminder(repo);
+    await Notif.syncAll(repo);
     widget.onChanged();
     if (mounted) setState(() {});
   }
