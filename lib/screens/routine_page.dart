@@ -45,8 +45,9 @@ class _RoutinePageState extends State<RoutinePage> {
 
   Future<void> _commit() async {
     await repo.saveAll();
-    await Notif.syncAll(repo);
+    if (mounted) setState(() {});
     widget.onChanged();
+    Notif.syncAll(repo); // পটভূমিতে, স্ক্রিন আটকায় না
   }
 
   void _locked() {
