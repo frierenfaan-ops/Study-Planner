@@ -49,12 +49,16 @@ class AppSettings {
   int minDailySubjects;
   String startDate;
 
+  /// শেষ কাজের সময় (টিক, পড়ার লগ, অধ্যায় আপডেট)। ২৪ ঘণ্টার নোটিফিকেশনের জন্য।
+  DateTime? lastActivity;
+
   AppSettings({
     this.darkTheme = true,
     this.notifications = true,
     this.reminderHour = 21,
     this.minDailySubjects = 7,
     String? startDate,
+    this.lastActivity,
   }) : startDate = startDate ?? todayKey();
 
   factory AppSettings.fromJson(Map<String, dynamic> j) => AppSettings(
@@ -62,6 +66,9 @@ class AppSettings {
         notifications: (j['notifications'] ?? true) as bool,
         reminderHour: ((j['reminderHour'] ?? 21) as num).toInt(),
         minDailySubjects: ((j['minDailySubjects'] ?? 7) as num).toInt(),
+        lastActivity: j['lastActivity'] == null
+            ? null
+            : DateTime.tryParse(j['lastActivity'] as String),
         startDate: j['startDate'] as String?,
       );
 
@@ -70,6 +77,7 @@ class AppSettings {
         'notifications': notifications,
         'reminderHour': reminderHour,
         'minDailySubjects': minDailySubjects,
+        'lastActivity': lastActivity?.toIso8601String(),
         'startDate': startDate,
       };
 }
