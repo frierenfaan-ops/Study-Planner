@@ -62,6 +62,9 @@ jobs:
           '''
           if 'MANAGE_EXTERNAL_STORAGE' not in s:
               s = s.replace('<application', perms + '    <application', 1)
+          # Android 10 (API 29): allow writing to Documents/ with legacy storage
+          if 'requestLegacyExternalStorage' not in s:
+              s = s.replace('<application', '<application android:requestLegacyExternalStorage="true"', 1)
           open(m, 'w').write(s)
           print('manifest ok')
           PYEOF
