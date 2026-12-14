@@ -9,6 +9,8 @@ void main() {
   runApp(const StudyPlannerApp());
 }
 
+enum _Stage { checking, needAccess, error, ready }
+
 class StudyPlannerApp extends StatefulWidget {
   const StudyPlannerApp({super.key});
 
@@ -16,55 +18,138 @@ class StudyPlannerApp extends StatefulWidget {
   State<StudyPlannerApp> createState() => _StudyPlannerAppState();
 }
 
-class _StudyPlannerAppState extends State<StudyPlannerApp> {
+class _StudyPlannerAppState extends State<StudyPlannerApp>
+    with WidgetsBindingObserver {
   final AppRepository _repo = AppRepository();
-  bool _ready = false;
+  _Stage _stage = _Stage.checking;
   String? _error;
+  bool _busy = false;
 
   @override
   void initState() {
     super.initState();
-    _init();
+    WidgetsBinding.instance.addObserver(this);
+    _start();
   }
 
-  Future<void> _init() async {
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  /// সেটিংস থেকে ফিরে এলে আবার যাচাই করা হয়।
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _stage == _Stage.needAccess) {
+      _start();
+    }
+  }
+
+  Future<void> _start() async {
+    if (_busy) return;
+    _busy = true;
+    if (mounted) setState(() => _stage = _Stage.checking);
     try {
-      await requestStoragePermission();
+      if (!await hasStorageAccess()) {
+        if (mounted) setState(() => _stage = _Stage.needAccess);
+        return;
+      }
       await _repo.load();
-      await Notif.init();
-      await Notif.showReminderIfNeeded(_repo);
+      _error = null;
+      if (mounted) setState(() => _stage = _Stage.ready);
+      await _startNotifications();
     } catch (e) {
       _error = e.toString();
+      if (mounted) setState(() => _stage = _Stage.error);
+    } finally {
+      _busy = false;
     }
-    if (mounted) setState(() => _ready = true);
+  }
+
+  /// নোটিফিকেশন ব্যর্থ হলেও অ্যাপ চালু থাকবে।
+  Future<void> _startNotifications() async {
+    try {
+      await Notif.init();
+      await Notif.showReminderIfNeeded(_repo);
+    } catch (_) {}
+  }
+
+  Future<void> _grant() async {
+    await requestStorageAccess();
+    await _start();
   }
 
   void _refresh() => setState(() {});
 
-  Widget _home() {
-    if (!_ready) {
-      return const Scaffold(
-        backgroundColor: kBg,
-        body: Center(child: CircularProgressIndicator()),
-      );
-    }
-    if (_error != null) {
-      return Scaffold(
-        backgroundColor: kBg,
-        body: Center(
+  Widget _gate(String title, String body, List<Widget> actions) {
+    return Scaffold(
+      backgroundColor: kBg,
+      body: SafeArea(
+        child: Center(
           child: Padding(
             padding: const EdgeInsets.all(24),
-            child: Text(
-              'Storage access is needed to save your data.\n'
-              'Allow storage permission, then reopen the app.\n\n$_error',
-              textAlign: TextAlign.center,
-              style: const TextStyle(color: kText),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(title,
+                    style: const TextStyle(
+                        color: kText, fontSize: 20, fontWeight: FontWeight.w600)),
+                const SizedBox(height: 12),
+                Text(body,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: kMuted, height: 1.5)),
+                const SizedBox(height: 24),
+                ...actions,
+              ],
             ),
           ),
         ),
-      );
+      ),
+    );
+  }
+
+  Widget _home() {
+    switch (_stage) {
+      case _Stage.checking:
+        return const Scaffold(
+          backgroundColor: kBg,
+          body: Center(child: CircularProgressIndicator()),
+        );
+      case _Stage.needAccess:
+        return _gate(
+          'Storage access needed',
+          'Study Planner saves your data in Documents/StudyPlanner, so it stays '
+              'even after the app is uninstalled.\n\n'
+              'Tap "Allow access". On Android 11 or newer, turn on '
+              '"Allow access to manage all files".',
+          [
+            FilledButton(onPressed: _grant, child: const Text('Allow access')),
+            const SizedBox(height: 10),
+            OutlinedButton(
+              onPressed: openAccessSettings,
+              child: const Text('Open app settings'),
+            ),
+            const SizedBox(height: 10),
+            TextButton(onPressed: _start, child: const Text('Check again')),
+          ],
+        );
+      case _Stage.error:
+        return _gate(
+          'Could not save data',
+          _error ?? 'Unknown error',
+          [
+            FilledButton(onPressed: _start, child: const Text('Try again')),
+            const SizedBox(height: 10),
+            OutlinedButton(
+              onPressed: openAccessSettings,
+              child: const Text('Open app settings'),
+            ),
+          ],
+        );
+      case _Stage.ready:
+        return HomeShell(repo: _repo, onChanged: _refresh);
     }
-    return HomeShell(repo: _repo, onChanged: _refresh);
   }
 
   @override
