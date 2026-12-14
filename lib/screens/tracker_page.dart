@@ -39,8 +39,9 @@ class _TrackerPageState extends State<TrackerPage> {
     }
     repo.setProgress(chapterId, p);
     await repo.saveAll();
-    await Notif.syncAll(repo);
+    if (mounted) setState(() {});
     widget.onChanged();
+    Notif.syncAll(repo);
   }
 
   /// পারা অবস্থা: পারি না -> আংশিক -> একদম পারি -> পারি না
