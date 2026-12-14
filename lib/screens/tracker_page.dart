@@ -5,6 +5,7 @@ import '../core/theme.dart';
 import '../core/widgets.dart';
 import '../data/app_repository.dart';
 import '../models/models.dart';
+import '../services/notifications.dart';
 import 'subject_editor_page.dart';
 
 class TrackerPage extends StatefulWidget {
@@ -30,8 +31,15 @@ class _TrackerPageState extends State<TrackerPage> {
   }
 
   Future<void> _update(String chapterId, ChapterProgress p) async {
+    if (!repo.canEditChapter(chapterId)) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Locked. Chapter can be changed for 24 hours after the last edit.'),
+      ));
+      return;
+    }
     repo.setProgress(chapterId, p);
     await repo.saveAll();
+    await Notif.syncAll(repo);
     widget.onChanged();
   }
 
