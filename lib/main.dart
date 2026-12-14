@@ -21,6 +21,9 @@ class StudyPlannerApp extends StatefulWidget {
 class _StudyPlannerAppState extends State<StudyPlannerApp>
     with WidgetsBindingObserver {
   final AppRepository _repo = AppRepository();
+  // থিম একবার তৈরি হয়, প্রতিটি রিবিল্ডে নতুন করে তৈরি হয় না (ল্যাগ কমে)।
+  final ThemeData _light = buildLightTheme();
+  final ThemeData _dark = buildDarkTheme();
   final GlobalKey<ScaffoldMessengerState> _messenger =
       GlobalKey<ScaffoldMessengerState>();
   _Stage _stage = _Stage.checking;
@@ -80,7 +83,7 @@ class _StudyPlannerAppState extends State<StudyPlannerApp>
   Future<void> _startNotifications() async {
     try {
       await Notif.init();
-      await Notif.syncDailyReminder(_repo);
+      await Notif.syncAll(_repo);
     } catch (_) {}
   }
 
@@ -167,8 +170,8 @@ class _StudyPlannerAppState extends State<StudyPlannerApp>
       title: 'Study Planner',
       scaffoldMessengerKey: _messenger,
       debugShowCheckedModeBanner: false,
-      theme: buildLightTheme(),
-      darkTheme: buildDarkTheme(),
+      theme: _light,
+      darkTheme: _dark,
       themeMode: _repo.settings.darkTheme ? ThemeMode.dark : ThemeMode.light,
       home: _home(),
     );
