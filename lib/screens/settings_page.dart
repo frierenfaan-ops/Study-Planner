@@ -7,6 +7,7 @@ import '../data/storage.dart';
 import '../models/models.dart';
 import '../services/export.dart';
 import '../services/notifications.dart';
+import '../services/sound.dart';
 import 'subject_editor_page.dart';
 
 class SettingsPage extends StatefulWidget {
@@ -40,6 +41,18 @@ class _SettingsPageState extends State<SettingsPage> {
     if (picked == null) return;
     st.startDate = dateKey(picked);
     await _saveAndRefresh();
+  }
+
+  Future<void> _pickSound() async {
+    final picked = await SoundPicker.pick();
+    if (picked == null) return; // বাতিল করা হলে কিছু বদলাবে না
+    st.soundUri = picked;
+    await _saveAndRefresh();
+  }
+
+  Future<void> _allowExact() async {
+    await Notif.requestExact();
+    if (mounted) setState(() {});
   }
 
   Future<void> _addSubject() async {
@@ -126,6 +139,24 @@ class _SettingsPageState extends State<SettingsPage> {
                     ),
                   ],
                 ),
+              ),
+              ListTile(
+                title: const Text('Notification sound', style: TextStyle(color: kText)),
+                subtitle: Text(
+                  st.soundUri == 'default'
+                      ? 'Phone default notification sound'
+                      : 'Custom sound from your phone',
+                  style: const TextStyle(color: kMuted, fontSize: 12)),
+                trailing: const Icon(Icons.chevron_right, color: kMuted),
+                onTap: _pickSound,
+              ),
+              ListTile(
+                title: const Text('Exact reminder timing', style: TextStyle(color: kText)),
+                subtitle: const Text(
+                  'Allow exact alarms so reminders arrive on the set time',
+                  style: TextStyle(color: kMuted, fontSize: 12)),
+                trailing: const Icon(Icons.chevron_right, color: kMuted),
+                onTap: _allowExact,
               ),
               ListTile(
                 title: const Text('Reminder time', style: TextStyle(color: kText)),
