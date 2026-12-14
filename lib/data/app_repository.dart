@@ -33,6 +33,7 @@ class AppRepository {
     subjects = (s['subjects'] as List)
         .map((e) => Subject.fromJson(e as Map<String, dynamic>))
         .toList();
+    if (_applyVerifiedNames()) await saveAll();
 
     final t = await Storage.readJson('tracker.json');
     progress = t == null
@@ -55,6 +56,29 @@ class AppRepository {
 
     final st = await Storage.readJson('settings.json');
     if (st != null) settings = AppSettings.fromJson(st);
+  }
+
+  /// আগে ইনস্টল হওয়া ডেটায় ডিফল্ট "অধ্যায় ১, ২…" থাকলে যাচাই করা NCTB নাম বসায়।
+  /// শুধু তখনই বদলায় যখন সব অধ্যায়ের নাম এখনো ডিফল্ট; নিজের করা নাম নষ্ট হয় না।
+  bool _applyVerifiedNames() {
+    final placeholder = RegExp(r'^অধ্যায় [০-৯]+$');
+    var changed = false;
+    for (var i = 0; i < kSeedSubjects.length; i++) {
+      final verified = verifiedChaptersFor(i);
+      final s = subjectById('s$i');
+      if (verified == null || s == null) continue;
+      if (!s.chapters.every((c) => placeholder.hasMatch(c.name))) continue;
+      if (s.chapters.length == verified.length &&
+          s.chapters.indexed.every((e) => e.$2.name == verified[e.$1])) {
+        continue;
+      }
+      s.chapters = [
+        for (var c = 0; c < verified.length; c++)
+          Chapter(id: 's$i-c$c', name: verified[c]),
+      ];
+      changed = true;
+    }
+    return changed;
   }
 
   Future<void> saveAll() async {
