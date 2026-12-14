@@ -9,9 +9,9 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
@@ -59,6 +59,8 @@ jobs:
               <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29"/>
               <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"/>
               <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+              <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>
+              <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
           '''
           if 'MANAGE_EXTERNAL_STORAGE' not in s:
               s = s.replace('<application', perms + '    <application', 1)
@@ -70,13 +72,19 @@ jobs:
           PYEOF
           grep -n "android:label" android/app/src/main/AndroidManifest.xml || true
 
+      - name: Install ringtone picker (MainActivity)
+        run: |
+          find android/app/src/main -name "MainActivity.*" -delete
+          mkdir -p android/app/src/main/kotlin/com/studyplanner/study_planner
+          cp tools/MainActivity.kt android/app/src/main/kotlin/com/studyplanner/study_planner/MainActivity.kt
+
       - run: flutter pub get
 
       - run: flutter analyze --no-fatal-infos || true
 
-      - run: flutter build apk --release
+      - run: flutter build apk --release --split-per-abi
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: study-planner-apk
-          path: build/app/outputs/flutter-apk/app-release.apk
+          path: build/app/outputs/flutter-apk/app-*-release.apk
