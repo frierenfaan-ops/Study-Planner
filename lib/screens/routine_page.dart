@@ -4,6 +4,7 @@ import '../core/theme.dart';
 import '../core/widgets.dart';
 import '../data/app_repository.dart';
 import '../models/models.dart';
+import '../services/notifications.dart';
 
 class RoutinePage extends StatefulWidget {
   final AppRepository repo;
@@ -32,18 +33,21 @@ class _RoutinePageState extends State<RoutinePage> {
   Future<void> _toggle(String key, String subjectId) async {
     repo.toggleTick(key, subjectId);
     await repo.saveAll();
+    await Notif.syncDailyReminder(repo);
     widget.onChanged();
   }
 
   Future<void> _removeRow(String subjectId) async {
     repo.routine.remove(subjectId);
     await repo.saveAll();
+    await Notif.syncDailyReminder(repo);
     widget.onChanged();
   }
 
   Future<void> _addRow(String subjectId) async {
     repo.routine.add(subjectId);
     await repo.saveAll();
+    await Notif.syncDailyReminder(repo);
     widget.onChanged();
   }
 
@@ -88,15 +92,9 @@ class _RoutinePageState extends State<RoutinePage> {
 
     return Scaffold(
       backgroundColor: kBg,
-      floatingActionButton: FloatingActionButton(
-        onPressed: _pickSubject,
-        backgroundColor: kAccent,
-        foregroundColor: kBg,
-        child: const Icon(Icons.add),
-      ),
       body: SafeArea(
         child: ListView(
-          padding: const EdgeInsets.only(bottom: 90),
+          padding: const EdgeInsets.only(bottom: 24),
           children: [
             const PageHeader(
               title: 'Routine',
@@ -115,6 +113,11 @@ class _RoutinePageState extends State<RoutinePage> {
                       child: Text(rangeLabel,
                           textAlign: TextAlign.center,
                           style: const TextStyle(color: kText, fontSize: 14)),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.add_circle_outline, color: kAccent),
+                      tooltip: 'Add subject',
+                      onPressed: _pickSubject,
                     ),
                     IconButton(
                       icon: Icon(Icons.chevron_right,
@@ -145,7 +148,7 @@ class _RoutinePageState extends State<RoutinePage> {
                             width: _cell + _gap * 2,
                             child: Column(
                               children: [
-                                Text(weekdayShort(d).substring(0, 2),
+                                Text(weekdayShort(d),
                                     style: const TextStyle(color: kMuted, fontSize: 10)),
                                 Text(toBn(two(d.day)),
                                     style: TextStyle(
