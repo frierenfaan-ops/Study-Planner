@@ -82,7 +82,7 @@ class _TimerPageState extends State<TimerPage> {
     });
     if (focusDone) {
       _logFocusBlock();
-      Notif.breakStarted(_breakMin);
+      Notif.breakStarted(_breakMin, repo.settings.soundUri);
     }
     if (_sessionLeft <= 0) {
       _ticker?.cancel();
