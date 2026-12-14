@@ -18,8 +18,12 @@ class AppRepository {
 
   AppSettings settings = AppSettings();
 
+  /// আগের ইনস্টলের ডেটা ফোল্ডার থেকে পাওয়া গেছে কি না।
+  bool restored = false;
+
   Future<void> load() async {
     final s = await Storage.readJson('subjects.json');
+    restored = s != null;
     if (s == null) {
       subjects = seedSubjects();
       routine = seedRoutine();
@@ -144,6 +148,12 @@ class AppRepository {
 
   // ---- হিসাব ----
 
+  /// আজ রুটিনের কতগুলো বিষয়ে টিক পড়েছে।
+  int get todayTickCount {
+    final today = ticks[todayKey()] ?? const <String>[];
+    return routine.where((id) => subjectById(id) != null && today.contains(id)).length;
+  }
+
   /// সব বিষয়ের অগ্রগতি মিলিয়ে একটি শতকরা হার।
   double get overallPercent => ProgressCalc.overallPercent({
         for (final s in subjects)
@@ -153,15 +163,28 @@ class AppRepository {
   double subjectPercent(Subject s) =>
       ProgressCalc.subjectPercent([for (final c in s.chapters) progressOf(c.id)]);
 
-  /// শুরুর তারিখ থেকে আজ পর্যন্ত: রুটিনের যত ঘর ছিল, তার মধ্যে যতগুলোতে টিক।
+  /// ডিসিপ্লিন: শুরুর তারিখ থেকে আজ পর্যন্ত প্রতিদিনের স্কোরের গড়।
+  /// প্রতিদিনের লক্ষ্য = সেটিংসের "Daily minimum subjects"।
+  /// যতটি বিষয়ে টিক পড়েছে, লক্ষ্যের তুলনায় সেটি হলো সেই দিনের স্কোর।
+  /// লক্ষ্যের বেশি টিক করলে স্কোর ১০০%-এর বেশি হয় না।
+  /// কোনো দিন একদম টিক না হলে ওই দিনের স্কোর ০।
   double get disciplinePercent {
-    final days = daysBetween(settings.startDate, todayKey());
     final rows = routine.where((id) => subjectById(id) != null).toList();
-    final total = days.length * rows.length;
-    var ticked = 0;
+    if (rows.isEmpty) return 0;
+    // রুটিনে লক্ষ্যের চেয়ে কম বিষয় থাকলে লক্ষ্য রুটিনের সংখ্যায় সীমিত হবে।
+    final target = settings.minDailySubjects < rows.length
+        ? settings.minDailySubjects
+        : rows.length;
+    if (target <= 0) return 0;
+
+    final days = daysBetween(settings.startDate, todayKey());
+    if (days.isEmpty) return 0;
+
+    var sum = 0.0;
     for (final d in days) {
-      ticked += (ticks[d] ?? const <String>[]).where(rows.contains).length;
+      final ticked = (ticks[d] ?? const <String>[]).where(rows.contains).length;
+      sum += (ticked >= target ? target : ticked) / target;
     }
-    return ProgressCalc.disciplinePercent(ticked, total);
+    return sum / days.length * 100;
   }
 }
