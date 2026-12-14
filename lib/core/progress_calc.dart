@@ -10,12 +10,16 @@ class ChapterProgress {
   final bool mcq;
   final bool exam;
 
+  /// শেষ পরিবর্তনের সময়। ২৪ ঘণ্টা পরে এই অধ্যায় লক হয়ে যায়।
+  final DateTime? editedAt;
+
   const ChapterProgress({
     this.level = Level.none,
     this.lastStudied,
     this.revisions = 0,
     this.mcq = false,
     this.exam = false,
+    this.editedAt,
   });
 
   /// রিভিশন কত বার হলে ঘর পূর্ণ ধরা হবে। পরে সেটিংস থেকে বদলানো যাবে।
@@ -61,6 +65,7 @@ class ChapterProgress {
         'revisions': revisions,
         'mcq': mcq,
         'exam': exam,
+        'editedAt': editedAt?.toIso8601String(),
       };
 
   factory ChapterProgress.fromJson(Map<String, dynamic> j) => ChapterProgress(
@@ -74,6 +79,9 @@ class ChapterProgress {
         revisions: (j['revisions'] ?? 0) as int,
         mcq: (j['mcq'] ?? false) as bool,
         exam: (j['exam'] ?? false) as bool,
+        editedAt: j['editedAt'] == null
+            ? null
+            : DateTime.tryParse(j['editedAt'] as String),
       );
 }
 
