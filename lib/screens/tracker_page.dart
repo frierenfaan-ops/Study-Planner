@@ -42,7 +42,21 @@ class _TrackerPageState extends State<TrackerPage> {
       _sameDay(a.lastStudied, b.lastStudied);
 
   Future<void> _update(String chapterId, ChapterProgress p) async {
-    if (_same(repo.progressOf(chapterId), p)) return;
+    final old = repo.progressOf(chapterId);
+    if (_same(old, p)) return;
+    // স্তর, রিভিশন, MCQ বা Exam বদলালে শেষ পড়ার তারিখ আজ হবে।
+    // নিজে তারিখ বাছাই বা মুছলে (তারিখ আলাদা হলে) সেটিই থাকবে।
+    var next = p;
+    if (_sameDay(old.lastStudied, p.lastStudied)) {
+      next = ChapterProgress(
+        level: p.level,
+        lastStudied: dayOnly(DateTime.now()),
+        revisions: p.revisions,
+        mcq: p.mcq,
+        exam: p.exam,
+      );
+    }
+    p = next;
     if (!repo.canEditChapter(chapterId)) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
         content: Text('Locked. Chapter can be changed for 24 hours after the last edit.'),
@@ -75,6 +89,30 @@ class _TrackerPageState extends State<TrackerPage> {
       mcq: p.mcq,
       exam: p.exam,
     ));
+  }
+
+  /// শেষ পড়ার তারিখ: ট্যাপে ক্যালেন্ডার খোলে, লম্বা চাপে মুছে যায়।
+  Future<void> _pickDate(String cid, ChapterProgress p) async {
+    final now = DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: p.lastStudied ?? dayOnly(now),
+      firstDate: DateTime(2024),
+      lastDate: dayOnly(now),
+      builder: (ctx, child) => Theme(
+        data: Theme.of(ctx).copyWith(
+          colorScheme: ColorScheme.dark(
+            primary: kAccent,
+            onPrimary: kBg,
+            surface: kSurface2,
+            onSurface: kText,
+          ),
+        ),
+        child: child!,
+      ),
+    );
+    if (picked == null) return;
+    _setDate(cid, p, dayOnly(picked));
   }
 
   /// শেষ পড়ার তারিখ: ট্যাপে আজ, লম্বা চাপে মুছে যাবে।
@@ -246,7 +284,7 @@ class _TrackerPageState extends State<TrackerPage> {
           ),
           _levelCell(c.id, p),
           _cellBox(
-            onTap: () => _setDate(c.id, p, p.lastStudied == null ? dayOnly(DateTime.now()) : p.lastStudied),
+            onTap: () => _pickDate(c.id, p),
             onLongPress: () => _setDate(c.id, p, null),
             child: Text(
               p.lastStudied == null ? '—' : shortDate(p.lastStudied!),
