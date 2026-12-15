@@ -1,40 +1,138 @@
 import 'dart:convert';
 import 'dart:io';
 
-/// ডেটা ফোল্ডার। অ্যাপ আনইনস্টল করলেও এই ফোল্ডার থেকে যাবে।
+/// প্রধান ডেটা ফোল্ডার। "All files access" দিলে এখানে থাকে, আনইনস্টলেও যায় না।
 const String kDataFolder = '/storage/emulated/0/Documents/StudyPlanner';
+
+/// অনুমতি না থাকলে বিকল্প ফোল্ডার (অ্যাপের নিজস্ব বাইরের ফোল্ডার)।
+/// এখানকার ডেটা অ্যাপ আনইনস্টল করলে মুছে যেতে পারে, তাই অ্যাপ সতর্ক করে।
+const String kFallbackFolder =
+    '/storage/emulated/0/Android/data/com.studyplanner.study_planner/files/StudyPlanner';
+
+/// একটি ফাইল পড়ার ফল।
+/// - data: পড়া গেলে JSON
+/// - corrupt: ফাইল আছে কিন্তু পড়া যায়নি (নষ্ট)
+/// - কোনোটিই না: ফাইল নেই (প্রথমবার চালু)
+class ReadResult {
+  final Map<String, dynamic>? data;
+  final bool corrupt;
+  const ReadResult(this.data, this.corrupt);
+}
 
 /// ফাইল পড়া ও লেখার একমাত্র জায়গা।
 class Storage {
-  static Future<Directory> _dataDir() async {
-    final dir = Directory(kDataFolder);
-    if (!await dir.exists()) {
-      await dir.create(recursive: true);
-    }
-    return dir;
+  static Directory? _dir;
+
+  /// বিকল্প ফোল্ডার ব্যবহার হচ্ছে কি না (UI-তে সতর্কবার্তার জন্য)।
+  static bool usingFallback = false;
+
+  /// লেখার সারি। একসাথে দুটো লেখা একই ফাইল নষ্ট করতে পারে না।
+  static Future<void> _chain = Future.value();
+
+  /// ফোল্ডার আবার যাচাই করতে দেয় (অনুমতি দেওয়ার পরে)।
+  static void resetCache() {
+    _dir = null;
   }
 
-  /// [name] একটি ফাইলের নাম, যেমন 'tracker.json'।
-  /// ফাইল না থাকলে null ফেরত দেয়।
-  static Future<Map<String, dynamic>?> readJson(String name) async {
-    final file = File('${(await _dataDir()).path}/$name');
-    if (!await file.exists()) return null;
+  /// ফোল্ডার লেখার উপযোগী কি না, একটি ছোট পরীক্ষা ফাইল লিখে।
+  static Future<Directory?> _tryUse(String path) async {
     try {
-      final text = await file.readAsString();
-      return jsonDecode(text) as Map<String, dynamic>;
+      final d = Directory(path);
+      if (!await d.exists()) {
+        await d.create(recursive: true);
+      }
+      final probe = File('${d.path}/.probe');
+      await probe.writeAsString('ok', flush: true);
+      await probe.delete();
+      return d;
     } catch (_) {
-      // ফাইল নষ্ট হলে অ্যাপ ক্র্যাশ করবে না। নষ্ট ফাইলের একটি কপি রাখা হয়।
-      await file.copy('${file.path}.broken');
       return null;
     }
   }
 
-  /// JSON লেখে। আগে অস্থায়ী ফাইলে লেখে, তারপর নামায়। এতে লেখার সময় বিদ্যুৎ গেলেও ডেটা নষ্ট হয় না।
-  static Future<void> writeJson(String name, Map<String, dynamic> data) async {
+  static Future<Directory> _dataDir() async {
+    final cached = _dir;
+    if (cached != null) return cached;
+
+    final preferred = await _tryUse(kDataFolder);
+    if (preferred != null) {
+      usingFallback = false;
+      _dir = preferred;
+      return preferred;
+    }
+
+    final fallback = await _tryUse(kFallbackFolder) ?? Directory(kFallbackFolder);
+    usingFallback = true;
+    _dir = fallback;
+    return fallback;
+  }
+
+  /// ফাইল পড়ে। নষ্ট ফাইলকে কখনো মুছে বা overwrite করে না।
+  /// নষ্ট ফাইলের একটি কপি ".broken-<সময়>" নামে রাখে।
+  /// লেখার মাঝপথে থেমে গেলে ".tmp" ফাইল থেকে উদ্ধার করে।
+  static Future<ReadResult> readJson(String name) async {
+    final dir = await _dataDir();
+    final file = File('${dir.path}/$name');
+    final temp = File('${file.path}.tmp');
+
+    File? source;
+    if (await file.exists()) {
+      source = file;
+    } else if (await temp.exists()) {
+      source = temp; // লেখা মাঝপথে থেমেছিল, সম্পূর্ণ নতুন কপিটি নাও
+    } else {
+      return const ReadResult(null, false);
+    }
+
+    try {
+      final decoded = jsonDecode(await source.readAsString());
+      if (decoded is! Map) throw const FormatException('not a JSON object');
+      return ReadResult(Map<String, dynamic>.from(decoded), false);
+    } catch (_) {
+      try {
+        final stamp = DateTime.now().millisecondsSinceEpoch;
+        await source.copy('${file.path}.broken-$stamp');
+      } catch (_) {}
+      return const ReadResult(null, true);
+    }
+  }
+
+  /// লেখা সারিবদ্ধ। প্রথমে ".tmp"-এ লেখা, flush, তারপর নাম বদল।
+  static Future<void> writeJson(String name, Map<String, dynamic> data) {
+    final next = _chain.then((_) => _write(name, data));
+    _chain = next.catchError((_) {});
+    return next;
+  }
+
+  static Future<void> _write(String name, Map<String, dynamic> data) async {
     final dir = await _dataDir();
     final target = File('${dir.path}/$name');
     final temp = File('${target.path}.tmp');
-    await temp.writeAsString(const JsonEncoder.withIndent('  ').convert(data));
+    await temp.writeAsString(jsonEncode(data), flush: true);
     await temp.rename(target.path);
+  }
+
+  /// প্রতিদিন একবার ফাইলের কপি রাখে: backups/YYYY-MM-DD/। সর্বোচ্চ ১৪ দিনের কপি থাকে।
+  /// কোনো ফাইল ভুল করে মুছলে বা নষ্ট হলে এখান থেকে ফেরত আনা যাবে।
+  static Future<void> snapshotDaily(List<String> names) async {
+    try {
+      final dir = await _dataDir();
+      final now = DateTime.now();
+      String p2(int n) => n.toString().padLeft(2, '0');
+      final key = '${now.year}-${p2(now.month)}-${p2(now.day)}';
+      final target = Directory('${dir.path}/backups/$key');
+      if (await target.exists()) return;
+      await target.create(recursive: true);
+      for (final n in names) {
+        final f = File('${dir.path}/$n');
+        if (await f.exists()) await f.copy('${target.path}/$n');
+      }
+      final root = Directory('${dir.path}/backups');
+      final dirs = (await root.list().toList()).whereType<Directory>().toList()
+        ..sort((a, b) => a.path.compareTo(b.path));
+      while (dirs.length > 14) {
+        await dirs.removeAt(0).delete(recursive: true);
+      }
+    } catch (_) {}
   }
 }
