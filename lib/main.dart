@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'core/permissions.dart';
 import 'core/theme.dart';
@@ -7,7 +9,29 @@ import 'screens/home_shell.dart';
 import 'services/notifications.dart';
 
 void main() {
-  runApp(const StudyPlannerApp());
+  runZonedGuarded(() {
+    WidgetsFlutterBinding.ensureInitialized();
+    FlutterError.onError = (details) {
+      _logCrash('FlutterError', details.exceptionAsString(), details.stack);
+    };
+    runApp(const StudyPlannerApp());
+  }, (error, stack) {
+    _logCrash('Uncaught', error.toString(), stack);
+  });
+}
+
+/// অ্যাপ crash করলে কারণ ফাইলে লেখা হয়: Documents/StudyPlanner/crash_log.txt
+/// File manager দিয়ে খুলে দেখা যাবে। নিজে কখনো crash না করে।
+void _logCrash(String where, String message, StackTrace? stack) {
+  try {
+    final file = File('$kDataFolder/crash_log.txt');
+    file.parent.createSync(recursive: true);
+    file.writeAsStringSync(
+      '${DateTime.now()} [$where] $message\n${stack ?? ''}\n\n',
+      mode: FileMode.append,
+      flush: true,
+    );
+  } catch (_) {}
 }
 
 enum _Stage { checking, needAccess, error, ready }
