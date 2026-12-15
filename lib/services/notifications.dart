@@ -98,13 +98,16 @@ class Notif {
     if (repo.todayTickCount < s.minDailySubjects) {
       final when = tz.TZDateTime(
           tz.local, now.year, now.month, now.day, s.reminderHour);
-      if (when.isAfter(now)) {
+      var fire = when;
+      // নির্ধারিত সময় পার হয়ে গেলে (অ্যাপ পরে খোলা হলে) ৩০ সেকেন্ড পরে একবার জানানো হবে।
+      if (!fire.isAfter(now)) fire = now.add(const Duration(seconds: 30));
+      {
         await _schedule(
           _dailyId,
           'Study reminder',
           'Today: ${repo.todayTickCount} of ${s.minDailySubjects} subjects ticked. '
               'Study more to reach your goal.',
-          when,
+          fire,
           details,
           mode,
         );
@@ -182,5 +185,28 @@ class Notif {
     for (var id = _timerBase; id < _timerBase + _timerMaxAlerts; id++) {
       await _plugin.cancel(id);
     }
+  }
+
+  /// Settings থেকে: এখনই একটি notification (ফোন notification দেখাতে পারে কি না)।
+  static Future<void> testNow() async {
+    final details = NotificationDetails(android: await _details('default'));
+    await _plugin.show(50, 'Test notification', 'Notifications are working.', details);
+  }
+
+  /// Settings থেকে: ১ মিনিট পরের scheduled notification। ফেরত: কোন মোডে শিডিউল হলো।
+  static Future<String> testInOneMinute() async {
+    final exact = await canScheduleExact();
+    final details = NotificationDetails(android: await _details('default'));
+    await _schedule(
+      51,
+      'Scheduled test',
+      'This was scheduled one minute ago.',
+      tz.TZDateTime.now(tz.local).add(const Duration(minutes: 1)),
+      details,
+      exact
+          ? AndroidScheduleMode.exactAllowWhileIdle
+          : AndroidScheduleMode.inexactAllowWhileIdle,
+    );
+    return exact ? 'exact alarm' : 'inexact (exact permission not granted)';
   }
 }
