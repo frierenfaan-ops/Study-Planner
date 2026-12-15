@@ -138,7 +138,7 @@ class _TimerPageState extends State<TimerPage> with WidgetsBindingObserver {
 
   int get _sessionLeft => _sessionTotal - _elapsedCapped;
 
-  /// সতর্কবার্তাগুলো আগে থেকে শিডিউল করে (অ্যাপ বন্ধ থাকলেও আসবে)।
+  /// সতর্কবার্তাগুলো আগে থেকে শিডিউল করে। প্রতিটি ফোকাস ব্লকের জন্য একটিই, আর সেশন শেষে একটিই।
   void _scheduleAlerts() {
     if (!_running || _subject == null) {
       Notif.cancelTimerAlerts();
@@ -146,12 +146,13 @@ class _TimerPageState extends State<TimerPage> with WidgetsBindingObserver {
     }
     final now = DateTime.now();
     final e = _elapsed;
-    final alerts = <({DateTime at, String title, String body})>[];
+    final alerts = <({int id, DateTime at, String title, String body})>[];
     for (var k = 0;; k++) {
       final t = k * _cycle + _focusSec;
       if (t >= _sessionTotal) break;
-      if (t > e) {
+      if (t > e && k < 80) {
         alerts.add((
+          id: 100 + k,
           at: now.add(Duration(seconds: t - e)),
           title: 'Break time',
           body: '$_breakMin minute break. Focus block complete.',
@@ -159,6 +160,7 @@ class _TimerPageState extends State<TimerPage> with WidgetsBindingObserver {
       }
     }
     alerts.add((
+      id: 99,
       at: now.add(Duration(seconds: _sessionTotal - e)),
       title: 'Session complete',
       body: 'Your study session is finished.',
