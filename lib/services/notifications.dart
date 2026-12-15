@@ -209,4 +209,10 @@ class Notif {
     );
     return exact ? 'exact alarm' : 'inexact (exact permission not granted)';
   }
+
+  /// অ্যাপ খোলা থাকলে সাথে সাথে notification দেখায়।
+  static Future<void> showNow(String title, String body, String sound) async {
+    final details = NotificationDetails(android: await _details(sound));
+    await _plugin.show(_breakId, title, body, details);
+  }
 }
