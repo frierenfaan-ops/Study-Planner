@@ -5,6 +5,8 @@ import 'seed.dart';
 import 'storage.dart';
 
 /// সব ডেটা এখানে। UI শুধু এখান থেকে পড়ে এবং এখানে বদলায়।
+const List<String> _dataFiles = ['subjects.json', 'tracker.json', 'routines.json', 'daily_log.json', 'settings.json'];
+
 class AppRepository {
   List<Subject> subjects = [];
   Map<String, ChapterProgress> progress = {};
@@ -84,8 +86,7 @@ class AppRepository {
 
     restored = s.data != null && !s.corrupt;
     if (_applyVerifiedNames()) await saveAll();
-    await Storage.snapshotDaily(
-        const ['subjects.json', 'tracker.json', 'routines.json', 'daily_log.json', 'settings.json']);
+    await Storage.snapshotToday(_dataFiles);
   }
 
   /// আগে ইনস্টলের ডেটায় ডিফল্ট "অধ্যায় ১, ২…" থাকলে যাচাই করা NCTB নাম বসায়।
@@ -135,6 +136,7 @@ class AppRepository {
         saveErrors.add(e.key);
       }
     }
+    await Storage.snapshotToday(_dataFiles);
     return saveErrors.isEmpty;
   }
 
