@@ -75,6 +75,27 @@ class _RoutinePageState extends State<RoutinePage> {
     await _commit();
   }
 
+  Future<void> _confirmRemove(Subject s) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: kSurface,
+        title: Text('Remove ${s.name}?', style: const TextStyle(color: kText)),
+        content: const Text(
+          'It will be removed from the routine. Past ticks stay saved.',
+          style: TextStyle(color: kMuted)),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Remove', style: TextStyle(color: kBad)),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) await _remove(s.id);
+  }
+
   void _pickSubject() {
     final available =
         repo.subjects.where((s) => !repo.routine.contains(s.id)).toList();
@@ -223,7 +244,7 @@ class _RoutinePageState extends State<RoutinePage> {
                 height: _cellHeight,
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
-                  onLongPress: () => _remove(s.id),
+                  onLongPress: () => _confirmRemove(s),
                   child: Padding(
                     padding: const EdgeInsets.only(left: 8),
                     child: Align(
