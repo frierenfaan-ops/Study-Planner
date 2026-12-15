@@ -151,4 +151,36 @@ class Notif {
       details,
     );
   }
+
+  static const int _timerBase = 100;
+  static const int _timerMaxAlerts = 80;
+
+  /// টাইমারের সব সতর্কবার্তা আগে থেকে শিডিউল করে। অ্যাপ বন্ধ থাকলেও আসবে।
+  static Future<void> scheduleTimerAlerts(
+      List<({DateTime at, String title, String body})> alerts, String sound) async {
+    await cancelTimerAlerts();
+    final details = NotificationDetails(android: await _details(sound));
+    final now = DateTime.now();
+    var i = 0;
+    for (final a in alerts) {
+      if (!a.at.isAfter(now) || i >= _timerMaxAlerts) continue;
+      await _schedule(
+        _timerBase + i,
+        a.title,
+        a.body,
+        tz.TZDateTime.from(a.at, tz.local),
+        details,
+        await canScheduleExact()
+            ? AndroidScheduleMode.exactAllowWhileIdle
+            : AndroidScheduleMode.inexactAllowWhileIdle,
+      );
+      i++;
+    }
+  }
+
+  static Future<void> cancelTimerAlerts() async {
+    for (var id = _timerBase; id < _timerBase + _timerMaxAlerts; id++) {
+      await _plugin.cancel(id);
+    }
+  }
 }
