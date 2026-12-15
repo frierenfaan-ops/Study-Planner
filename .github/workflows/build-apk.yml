@@ -214,12 +214,21 @@ jobs:
           echo "Gradle init script written:"
           cat "$HOME/.gradle/init.d/study-planner.gradle"
 
-      - name: Build release APK (retry on network errors)
+      - name: Build release APK (retry only on rate-limit errors)
         run: |
-          for i in 1 2 3 4 5; do
-            if flutter build apk --release; then exit 0; fi
-            echo "Build attempt $i failed (often a temporary Gradle/Maven rate limit), waiting 3 minutes..."
-            sleep 180
+          set -o pipefail
+          for i in 1 2 3; do
+            if flutter build apk --release 2>&1 | tee /tmp/build.log; then
+              exit 0
+            fi
+            # Only wait and retry when the failure is the temporary Gradle/Maven rate limit.
+            if grep -q "429" /tmp/build.log; then
+              echo "Rate limited (429), waiting 60 seconds before retry $((i+1))..."
+              sleep 60
+            else
+              echo "Build failed for a non-network reason, not retrying."
+              exit 1
+            fi
           done
           exit 1
 
