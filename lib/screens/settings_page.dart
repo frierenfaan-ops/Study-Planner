@@ -43,6 +43,19 @@ class _SettingsPageState extends State<SettingsPage> {
     await _saveAndRefresh();
   }
 
+  /// ডেটা ফোল্ডার থেকে আবার পড়ে। ফাইল কপি করে বা ব্যাকআপ ফেরত দিয়ে এটি চালাও।
+  Future<void> _reload() async {
+    Storage.resetCache();
+    await repo.load();
+    if (mounted) setState(() {});
+    widget.onChanged();
+    if (!mounted) return;
+    final msg = repo.warnings.isEmpty
+        ? 'Data reloaded from the data folder'
+        : 'Some files could not be read: ${repo.warnings.join(', ')}';
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+  }
+
   Future<void> _pickSound() async {
     final picked = await SoundPicker.pick();
     if (picked == null) return; // বাতিল করা হলে কিছু বদলাবে না
@@ -91,14 +104,6 @@ class _SettingsPageState extends State<SettingsPage> {
             const PageHeader(title: 'Settings'),
             _section('Appearance and reminders'),
             _panel([
-              SwitchListTile(
-                title: const Text('Dark theme', style: TextStyle(color: kText)),
-                value: st.darkTheme,
-                onChanged: (v) {
-                  st.darkTheme = v;
-                  _saveAndRefresh();
-                },
-              ),
               SwitchListTile(
                 title: const Text('Reminder notifications', style: TextStyle(color: kText)),
                 subtitle: const Text('Reminds you when today\'s minimum is not met',
@@ -166,7 +171,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   underline: const SizedBox.shrink(),
                   style: const TextStyle(color: kText),
                   items: [
-                    for (var h = 16; h <= 23; h++)
+                    for (final h in ({...List.generate(8, (i) => 16 + i), st.reminderHour}.toList()..sort()))
                       DropdownMenuItem(value: h, child: Text('${toBn(two(h))}:${toBn('00')}')),
                   ],
                   onChanged: (v) {
@@ -216,6 +221,13 @@ class _SettingsPageState extends State<SettingsPage> {
             ]),
             _section('Backup and export'),
             _panel([
+              ListTile(
+                leading: const Icon(Icons.restore, color: kMuted),
+                title: const Text('Reload data from folder', style: TextStyle(color: kText)),
+                subtitle: const Text('Use after restoring the JSON files into Documents/StudyPlanner',
+                    style: TextStyle(color: kMuted, fontSize: 12)),
+                onTap: _reload,
+              ),
               ListTile(
                 leading: const Icon(Icons.ios_share, color: kMuted),
                 title: const Text('Share backup (JSON)', style: TextStyle(color: kText)),
