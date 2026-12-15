@@ -321,7 +321,7 @@ class _RoutinePageState extends State<RoutinePage> {
                     : () => _toggle(key, s.id),
             child: Ink(
               decoration: BoxDecoration(
-                color: on ? color.withValues(alpha: 0.25) : kSurface2,
+                color: on ? color.withOpacity(0.25) : kSurface2,
                 borderRadius: BorderRadius.circular(8),
                 border: Border.all(color: on ? color : kBorder),
               ),
