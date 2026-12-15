@@ -111,18 +111,31 @@ class AppRepository {
     return changed;
   }
 
-  /// সব ফাইল সেভ। নষ্ট (blocked) ফাইল কখনো overwrite হয় না।
-  Future<void> saveAll() async {
-    Future<void> put(String name, Map<String, dynamic> data) async {
-      if (blocked.contains(name)) return;
-      await Storage.writeJson(name, data);
-    }
+  /// শেষ save-এ কোন ফাইল লেখা যায়নি। খালি মানে সব ঠিক ছিল।
+  final List<String> saveErrors = [];
 
-    await put('subjects.json', {'subjects': subjects.map((s) => s.toJson()).toList()});
-    await put('tracker.json', {'progress': progress.map((k, v) => MapEntry(k, v.toJson()))});
-    await put('routines.json', {'subjectIds': routine});
-    await put('daily_log.json', {'ticks': ticks, 'minutes': minutes});
-    await put('settings.json', settings.toJson());
+  /// সব ফাইল সেভ। প্রতিটি ফাইল আলাদাভাবে লেখা হয়: একটি ব্যর্থ হলে বাকিগুলো বন্ধ হয় না।
+  /// নষ্ট (blocked) ফাইল কখনো overwrite হয় না।
+  /// ফেরত: সব ফাইল সফল হলে true।
+  Future<bool> saveAll() async {
+    saveErrors.clear();
+    // অধ্যায় ট্র্যাকার আগে, কারণ এটিই সবচেয়ে বেশি বদলায়।
+    final writes = <String, Map<String, dynamic> Function()>{
+      'tracker.json': () => {'progress': progress.map((k, v) => MapEntry(k, v.toJson()))},
+      'subjects.json': () => {'subjects': subjects.map((s) => s.toJson()).toList()},
+      'routines.json': () => {'subjectIds': routine},
+      'daily_log.json': () => {'ticks': ticks, 'minutes': minutes},
+      'settings.json': () => settings.toJson(),
+    };
+    for (final e in writes.entries) {
+      if (blocked.contains(e.key)) continue;
+      try {
+        await Storage.writeJson(e.key, e.value());
+      } catch (_) {
+        saveErrors.add(e.key);
+      }
+    }
+    return saveErrors.isEmpty;
   }
 
   // ---- বিষয় ও অধ্যায় ----
