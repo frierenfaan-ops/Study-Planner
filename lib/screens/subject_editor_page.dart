@@ -27,6 +27,32 @@ class _SubjectEditorPageState extends State<SubjectEditorPage> {
 
   Subject get s => widget.subject;
 
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  Future<void> _confirmDeleteChapter(Chapter c) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: kSurface,
+        title: Text('Delete ${c.name}?', style: const TextStyle(color: kText)),
+        content: const Text('Its progress will be removed too.',
+            style: TextStyle(color: kMuted)),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete', style: TextStyle(color: kBad)),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) await _deleteChapter(c);
+  }
+
   Future<void> _commit(VoidCallback change) async {
     change();
     await widget.repo.saveAll();
@@ -132,7 +158,7 @@ class _SubjectEditorPageState extends State<SubjectEditorPage> {
                 borderSide: const BorderSide(color: kBorder),
               ),
             ),
-            onSubmitted: (v) {
+            onChanged: (v) {
               if (v.trim().isNotEmpty) _commit(() => s.name = v.trim());
             },
           ),
@@ -172,7 +198,7 @@ class _SubjectEditorPageState extends State<SubjectEditorPage> {
                 onTap: () => _renameChapter(c),
                 trailing: IconButton(
                   icon: const Icon(Icons.close, color: kMuted, size: 18),
-                  onPressed: () => _deleteChapter(c),
+                  onPressed: () => _confirmDeleteChapter(c),
                 ),
               ),
             ),
