@@ -32,7 +32,7 @@ ThemeData buildDarkTheme() {
     dividerColor: kBorder,
     navigationBarTheme: NavigationBarThemeData(
       backgroundColor: kSurface,
-      indicatorColor: kAccent.withValues(alpha: 0.18),
+      indicatorColor: kAccent.withOpacity(0.18),
       labelTextStyle: WidgetStateProperty.all(
         const TextStyle(fontSize: 11, color: kMuted),
       ),
