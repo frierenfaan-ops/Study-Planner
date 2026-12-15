@@ -179,12 +179,20 @@ jobs:
                       print('release buildType now uses the release config when a keystore is provided')
           PYEOF
 
+      - name: Cache Gradle downloads
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-study-planner-v1
+
       - name: Build release APK (retry on network errors)
         run: |
-          for i in 1 2 3; do
+          for i in 1 2 3 4 5; do
             if flutter build apk --release; then exit 0; fi
-            echo "Build attempt $i failed, waiting before retry..."
-            sleep 90
+            echo "Build attempt $i failed (often a temporary Gradle/Maven rate limit), waiting 3 minutes..."
+            sleep 180
           done
           exit 1
 
