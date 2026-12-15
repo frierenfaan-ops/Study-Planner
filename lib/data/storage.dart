@@ -112,21 +112,28 @@ class Storage {
     await temp.rename(target.path);
   }
 
-  /// প্রতিদিন একবার ফাইলের কপি রাখে: backups/YYYY-MM-DD/। সর্বোচ্চ ১৪ দিনের কপি থাকে।
-  /// কোনো ফাইল ভুল করে মুছলে বা নষ্ট হলে এখান থেকে ফেরত আনা যাবে।
-  static Future<void> snapshotDaily(List<String> names) async {
+  /// আজকের backups/YYYY-MM-DD/ ফোল্ডারে ফাইলের সর্বশেষ কপি রাখে। প্রতিবার সেভের পরে নতুন হয়।
+  /// কোনো ফাইল না থাকলে ফোল্ডার বানায় না। সর্বোচ্চ ১৪ দিনের ফোল্ডার থাকে।
+  static Future<void> snapshotToday(List<String> names) async {
     try {
       final dir = await _dataDir();
       final now = DateTime.now();
       String p2(int n) => n.toString().padLeft(2, '0');
       final key = '${now.year}-${p2(now.month)}-${p2(now.day)}';
-      final target = Directory('${dir.path}/backups/$key');
-      if (await target.exists()) return;
-      await target.create(recursive: true);
+
+      final existing = <File>[];
       for (final n in names) {
         final f = File('${dir.path}/$n');
-        if (await f.exists()) await f.copy('${target.path}/$n');
+        if (await f.exists()) existing.add(f);
       }
+      if (existing.isEmpty) return;
+
+      final target = Directory('${dir.path}/backups/$key');
+      if (!await target.exists()) await target.create(recursive: true);
+      for (final f in existing) {
+        await f.copy('${target.path}/${f.uri.pathSegments.last}');
+      }
+
       final root = Directory('${dir.path}/backups');
       final dirs = (await root.list().toList()).whereType<Directory>().toList()
         ..sort((a, b) => a.path.compareTo(b.path));
