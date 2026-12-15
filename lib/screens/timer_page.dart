@@ -58,7 +58,14 @@ class _TimerPageState extends State<TimerPage> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _sync();
+    if (state == AppLifecycleState.resumed) {
+      // অ্যাপ খোলা: সরাসরি notification দেখানো হবে, তাই শিডিউল করা গুলো বাতিল।
+      Notif.cancelTimerAlerts();
+      _sync();
+    } else if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive) {
+      // অ্যাপ ব্যাকগ্রাউন্ডে: এখন থেকে ফোনের শিডিউল থেকে alert আসবে।
+      if (_running) _scheduleAlerts();
+    }
   }
 
   void _restore() {
@@ -195,6 +202,7 @@ class _TimerPageState extends State<TimerPage> with WidgetsBindingObserver {
 
   void _tick() {
     if (!mounted) return;
+    final finishedNow = _finished;
     if (_finished) {
       _accumulated = _sessionTotal;
       _running = false;
@@ -204,13 +212,19 @@ class _TimerPageState extends State<TimerPage> with WidgetsBindingObserver {
       Notif.cancelTimerAlerts();
     }
     setState(() {});
-    _sync();
+    final newBlocks = _sync();
+    final sound = repo.settings.soundUri;
+    if (finishedNow) {
+      Notif.showNow('Session complete', 'Your study session is finished.', sound);
+    } else if (newBlocks > 0) {
+      Notif.showNow('Break time', '$_breakMin minute break. Focus block complete.', sound);
+    }
   }
 
   /// সম্পন্ন ফোকাস ব্লকগুলো বিষয়ে লগ করে।
-  void _sync() {
+  int _sync() {
     final done = _focusBlocksDone;
-    if (done <= _loggedBlocks) return;
+    if (done <= _loggedBlocks) return 0;
     final sid = _subject;
     final newBlocks = done - _loggedBlocks;
     _loggedBlocks = done;
@@ -220,6 +234,7 @@ class _TimerPageState extends State<TimerPage> with WidgetsBindingObserver {
       widget.onChanged();
     }
     _persist();
+    return newBlocks;
   }
 
   String _fmt(int seconds) {
