@@ -30,7 +30,19 @@ class _TrackerPageState extends State<TrackerPage> {
     return repo.subjectById(_selectedId ?? '') ?? repo.subjects.first;
   }
 
+  bool _sameDay(DateTime? a, DateTime? b) =>
+      a == null ? b == null : (b != null && dateKey(a) == dateKey(b));
+
+  /// কোনো আসল পরিবর্তন না হলে (একই মান) লক বা সেভ কিছুই হবে না।
+  bool _same(ChapterProgress a, ChapterProgress b) =>
+      a.level == b.level &&
+      a.revisions == b.revisions &&
+      a.mcq == b.mcq &&
+      a.exam == b.exam &&
+      _sameDay(a.lastStudied, b.lastStudied);
+
   Future<void> _update(String chapterId, ChapterProgress p) async {
+    if (_same(repo.progressOf(chapterId), p)) return;
     if (!repo.canEditChapter(chapterId)) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
         content: Text('Locked. Chapter can be changed for 24 hours after the last edit.'),
@@ -46,7 +58,11 @@ class _TrackerPageState extends State<TrackerPage> {
 
   /// পারা অবস্থা: পারি না -> আংশিক -> একদম পারি -> পারি না
   void _cycleLevel(String cid, ChapterProgress p) {
-    final next = Level.values[(p.level.index + 1) % Level.values.length];
+    final next = switch (p.level) {
+      Level.none => Level.partial,
+      Level.partial => Level.full,
+      Level.full => Level.none,
+    };
     _update(cid, ChapterProgress(
       level: next,
       lastStudied: p.lastStudied,
