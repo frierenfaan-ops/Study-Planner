@@ -73,6 +73,13 @@ class _StudyPlannerAppState extends State<StudyPlannerApp>
     if (state == AppLifecycleState.resumed && _stage == _Stage.needAccess) {
       _start();
     }
+    // অ্যাপ ব্যাকগ্রাউন্ডে যাওয়ার বা বন্ধ হওয়ার আগে সব ডেটা আরেকবার সেভ।
+    if (_stage == _Stage.ready &&
+        (state == AppLifecycleState.paused ||
+            state == AppLifecycleState.inactive ||
+            state == AppLifecycleState.detached)) {
+      _repo.saveAll();
+    }
   }
 
   Future<void> _start() async {
