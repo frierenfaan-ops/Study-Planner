@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'core/permissions.dart';
 import 'core/theme.dart';
 import 'data/app_repository.dart';
+import 'data/storage.dart';
 import 'screens/home_shell.dart';
 import 'services/notifications.dart';
 
@@ -22,7 +23,6 @@ class _StudyPlannerAppState extends State<StudyPlannerApp>
     with WidgetsBindingObserver {
   final AppRepository _repo = AppRepository();
   // থিম একবার তৈরি হয়, প্রতিটি রিবিল্ডে নতুন করে তৈরি হয় না (ল্যাগ কমে)।
-  final ThemeData _light = buildLightTheme();
   final ThemeData _dark = buildDarkTheme();
   final GlobalKey<ScaffoldMessengerState> _messenger =
       GlobalKey<ScaffoldMessengerState>();
@@ -63,11 +63,16 @@ class _StudyPlannerAppState extends State<StudyPlannerApp>
       await _repo.load();
       _error = null;
       if (mounted) setState(() => _stage = _Stage.ready);
-      if (_repo.restored) {
+      final message = _repo.warnings.isNotEmpty
+          ? 'Some data could not be read (${_repo.warnings.join(', ')}). '
+              'A backup was kept in Documents/StudyPlanner. Those files are protected from overwrite.'
+          : (_repo.restored ? 'Previous data restored from Documents/StudyPlanner' : null);
+      final notice = Storage.usingFallback
+          ? 'Data folder unavailable. Using app storage, which is deleted on uninstall. Allow "All files access" to fix.'
+          : message;
+      if (notice != null) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          _messenger.currentState?.showSnackBar(const SnackBar(
-            content: Text('Previous data restored from Documents/StudyPlanner'),
-          ));
+          _messenger.currentState?.showSnackBar(SnackBar(content: Text(notice)));
         });
       }
       await _startNotifications();
@@ -170,9 +175,9 @@ class _StudyPlannerAppState extends State<StudyPlannerApp>
       title: 'Study Planner',
       scaffoldMessengerKey: _messenger,
       debugShowCheckedModeBanner: false,
-      theme: _light,
+      theme: _dark,
       darkTheme: _dark,
-      themeMode: _repo.settings.darkTheme ? ThemeMode.dark : ThemeMode.light,
+      themeMode: ThemeMode.dark, // লাইট থিম পরে আলাদা palette দিয়ে যাচাই হবে
       home: _home(),
     );
   }
