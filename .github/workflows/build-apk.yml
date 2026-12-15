@@ -102,6 +102,9 @@ jobs:
                   </intent-filter>
               </receiver>
           """
+          # Native alarm receiver (tools/AlarmReceiver.kt)
+          if '.AlarmReceiver' not in s:
+              s = s.replace('</application>', '<receiver android:name=".AlarmReceiver" android:exported="false"/>\n    </application>', 1)
           if 'ScheduledNotificationReceiver' not in s:
               s = s.replace('</application>', receivers + '    </application>', 1)
           if 'MANAGE_EXTERNAL_STORAGE' not in s:
@@ -118,7 +121,7 @@ jobs:
         run: |
           find android/app/src/main -name "MainActivity.*" -delete
           mkdir -p android/app/src/main/kotlin/com/studyplanner/study_planner
-          cp tools/MainActivity.kt android/app/src/main/kotlin/com/studyplanner/study_planner/MainActivity.kt
+          cp tools/*.kt android/app/src/main/kotlin/com/studyplanner/study_planner/
 
       - name: Remove default test folder
         run: rm -rf test
