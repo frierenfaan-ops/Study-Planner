@@ -163,8 +163,12 @@ class _SettingsPageState extends State<SettingsPage> {
                 leading: const Icon(Icons.notifications_active_outlined, color: kMuted),
                 title: const Text('Test notification now', style: TextStyle(color: kText)),
                 onTap: () async {
-                  await Notif.testNow();
-                  if (mounted) _snack('Test notification sent');
+                  try {
+                    await Notif.testNow();
+                    if (mounted) _snack('Test notification sent');
+                  } catch (e) {
+                    if (mounted) _snack('Failed: $e');
+                  }
                 },
               ),
               ListTile(
@@ -173,8 +177,12 @@ class _SettingsPageState extends State<SettingsPage> {
                 subtitle: const Text('Close the app after tapping, then wait',
                     style: TextStyle(color: kMuted, fontSize: 12)),
                 onTap: () async {
-                  final mode = await Notif.testInOneMinute();
-                  if (mounted) _snack('Scheduled using $mode');
+                  try {
+                    final mode = await Notif.testInOneMinute();
+                    if (mounted) _snack('Scheduled using $mode');
+                  } catch (e) {
+                    if (mounted) _snack('Schedule failed: $e');
+                  }
                 },
               ),
               ListTile(
