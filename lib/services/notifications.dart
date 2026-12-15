@@ -131,18 +131,28 @@ class Notif {
     }
   }
 
+  /// শিডিউল করে। প্লাগিনের পুরনো সংরক্ষিত শিডিউল পড়া না গেলে (আগের ইনস্টলের ডেটা)
+  /// সেগুলো মুছে আরেকবার চেষ্টা করে।
   static Future<void> _schedule(int id, String title, String body,
-      tz.TZDateTime when, NotificationDetails details, AndroidScheduleMode mode) {
-    return _plugin.zonedSchedule(
-      id,
-      title,
-      body,
-      when,
-      details,
-      androidScheduleMode: mode,
-      uiLocalNotificationDateInterpretation:
-          UILocalNotificationDateInterpretation.absoluteTime,
-    );
+      tz.TZDateTime when, NotificationDetails details, AndroidScheduleMode mode) async {
+    Future<void> attempt() => _plugin.zonedSchedule(
+          id,
+          title,
+          body,
+          when,
+          details,
+          androidScheduleMode: mode,
+          uiLocalNotificationDateInterpretation:
+              UILocalNotificationDateInterpretation.absoluteTime,
+        );
+    try {
+      await attempt();
+    } catch (_) {
+      try {
+        await _plugin.cancelAll();
+      } catch (_) {}
+      await attempt();
+    }
   }
 
   static Future<void> breakStarted(int minutes, String sound) async {
