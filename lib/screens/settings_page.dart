@@ -56,6 +56,10 @@ class _SettingsPageState extends State<SettingsPage> {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
   }
 
+  void _snack(String msg) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+  }
+
   Future<void> _pickSound() async {
     final picked = await SoundPicker.pick();
     if (picked == null) return; // বাতিল করা হলে কিছু বদলাবে না
@@ -154,6 +158,24 @@ class _SettingsPageState extends State<SettingsPage> {
                   style: const TextStyle(color: kMuted, fontSize: 12)),
                 trailing: const Icon(Icons.chevron_right, color: kMuted),
                 onTap: _pickSound,
+              ),
+              ListTile(
+                leading: const Icon(Icons.notifications_active_outlined, color: kMuted),
+                title: const Text('Test notification now', style: TextStyle(color: kText)),
+                onTap: () async {
+                  await Notif.testNow();
+                  if (mounted) _snack('Test notification sent');
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.schedule, color: kMuted),
+                title: const Text('Test notification in 1 minute', style: TextStyle(color: kText)),
+                subtitle: const Text('Close the app after tapping, then wait',
+                    style: TextStyle(color: kMuted, fontSize: 12)),
+                onTap: () async {
+                  final mode = await Notif.testInOneMinute();
+                  if (mounted) _snack('Scheduled using $mode');
+                },
               ),
               ListTile(
                 title: const Text('Exact reminder timing', style: TextStyle(color: kText)),
