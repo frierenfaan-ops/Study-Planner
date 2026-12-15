@@ -1,6 +1,7 @@
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest_all.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
+import '../core/dates.dart';
 import '../data/app_repository.dart';
 import 'alarm.dart';
 
@@ -11,7 +12,8 @@ class Notif {
   static const int _dailyId = 1;
   static const int _breakId = 2;
   static const int _idleId = 3;
-  static const int _timerBase = 100;
+  static const int _timerBase = 100; // ফোকাস ব্লক k এর alert = 100 + k (একই ব্লকে একটিই)
+  static const int _sessionEndId = 99; // সেশন শেষের alert: একটিই
   static const int _timerMaxAlerts = 80;
 
   static final FlutterLocalNotificationsPlugin _plugin =
@@ -89,18 +91,31 @@ class Notif {
 
     final now = tz.TZDateTime.now(tz.local);
 
-    // দৈনিক ন্যূনতম: নির্ধারিত সময়ে, সময় পার হলে ৩০ সেকেন্ড পরে
+    // দৈনিক ন্যূনতম: লক্ষ্য পূরণ না হলে।
+    // নির্ধারিত সময় সামনে থাকলে সেই সময়ে; পার হয়ে গিয়ে থাকলে দিনে একবার ৩০ সেকেন্ড পরে।
     if (repo.todayTickCount < s.minDailySubjects) {
+      final today = todayKey();
       var fire = tz.TZDateTime(tz.local, now.year, now.month, now.day, s.reminderHour);
-      if (!fire.isAfter(now)) fire = now.add(const Duration(seconds: 30));
-      await NativeAlarm.schedule(
-        id: _dailyId,
-        title: 'Study reminder',
-        body: 'Today: ${repo.todayTickCount} of ${s.minDailySubjects} subjects ticked. '
-            'Study more to reach your goal.',
-        at: fire,
-        sound: s.soundUri,
-      );
+      var schedule = true;
+      if (!fire.isAfter(now)) {
+        if (s.lastReminderDate == today) {
+          schedule = false; // আজকের জন্য আগেই একবার পাঠানো হয়েছে
+        } else {
+          fire = now.add(const Duration(seconds: 30));
+          s.lastReminderDate = today;
+          await repo.saveAll();
+        }
+      }
+      if (schedule) {
+        await NativeAlarm.schedule(
+          id: _dailyId,
+          title: 'Study reminder',
+          body: 'Today: ${repo.todayTickCount} of ${s.minDailySubjects} subjects ticked. '
+              'Study more to reach your goal.',
+          at: fire,
+          sound: s.soundUri,
+        );
+      }
     }
 
     // ২৪ ঘণ্টা কোনো কাজ না হলে
@@ -119,29 +134,27 @@ class Notif {
     }
   }
 
-  /// টাইমারের সব সতর্কবার্তা শিডিউল করে।
+  /// টাইমারের সতর্কবার্তা শিডিউল করে। প্রতিটি alert নির্দিষ্ট ID-তে, তাই একই ব্লক দুবার বসে না।
   static Future<void> scheduleTimerAlerts(
-      List<({DateTime at, String title, String body})> alerts, String sound) async {
+      List<({int id, DateTime at, String title, String body})> alerts, String sound) async {
     try {
       await cancelTimerAlerts();
       final now = DateTime.now();
-      var i = 0;
       for (final a in alerts) {
-        if (!a.at.isAfter(now) || i >= _timerMaxAlerts) continue;
+        if (!a.at.isAfter(now)) continue;
         await NativeAlarm.schedule(
-          id: _timerBase + i,
+          id: a.id,
           title: a.title,
           body: a.body,
           at: a.at,
           sound: sound,
         );
-        i++;
       }
     } catch (_) {}
   }
 
   static Future<void> cancelTimerAlerts() async {
-    for (var id = _timerBase; id < _timerBase + _timerMaxAlerts; id++) {
+    for (var id = _sessionEndId; id < _timerBase + _timerMaxAlerts; id++) {
       await NativeAlarm.cancel(id);
     }
   }
