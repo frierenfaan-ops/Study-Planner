@@ -137,7 +137,7 @@ class _TrackerPageState extends State<TrackerPage> {
                           label: Text(subj.name),
                           selected: subj.id == s.id,
                           onSelected: (_) => setState(() => _selectedId = subj.id),
-                          selectedColor: Color(subj.color).withValues(alpha: 0.3),
+                          selectedColor: Color(subj.color).withOpacity(0.3),
                           backgroundColor: kSurface2,
                           side: BorderSide(color: kBorder),
                           labelStyle: const TextStyle(color: kText, fontSize: 12),
@@ -308,7 +308,7 @@ class _TrackerPageState extends State<TrackerPage> {
         margin: const EdgeInsets.symmetric(horizontal: 1),
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: on ? kOk.withValues(alpha: 0.12) : kSurface2,
+          color: on ? kOk.withOpacity(0.12) : kSurface2,
           borderRadius: BorderRadius.circular(8),
           border: Border.all(color: kBorder),
         ),
