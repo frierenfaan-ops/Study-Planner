@@ -2,16 +2,17 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest_all.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
 import '../data/app_repository.dart';
+import 'alarm.dart';
 
-/// নোটিফিকেশন তিন ধরনের:
-/// 1) দৈনিক ন্যূনতম: নির্ধারিত সময়ে আজকের টিক লক্ষ্যের কম হলে।
-/// 2) ২৪ ঘণ্টা নিষ্ক্রিয়: শেষ কাজের ২৪ ঘণ্টা পরে কোনো কাজ না হলে।
-/// 3) বিরতি: টাইমারের ফোকাস ব্লক শেষ হলে।
-/// ১ ও ২ অ্যাপ বন্ধ থাকলেও ফোনের অ্যালার্ম শিডিউল থেকে আসে।
+/// নোটিফিকেশন।
+/// - শিডিউল (অ্যাপ বন্ধ থাকলেও): নেটিভ AlarmManager (alarm.dart)।
+/// - তাৎক্ষণিক (অ্যাপ খোলা থাকলে): flutter_local_notifications।
 class Notif {
   static const int _dailyId = 1;
   static const int _breakId = 2;
   static const int _idleId = 3;
+  static const int _timerBase = 100;
+  static const int _timerMaxAlerts = 80;
 
   static final FlutterLocalNotificationsPlugin _plugin =
       FlutterLocalNotificationsPlugin();
@@ -28,17 +29,16 @@ class Notif {
     await _android?.requestNotificationsPermission();
   }
 
-  /// Android 12+ এ সঠিক সময়ে রিমাইন্ডারের অনুমতি আছে কি না।
+  /// Android 12+ এ সঠিক সময়ের alarm-এর অনুমতি আছে কি না।
   static Future<bool> canScheduleExact() async {
     return (await _android?.canScheduleExactNotifications()) ?? false;
   }
 
-  /// সেটিংস থেকে ডাকলে সিস্টেমের "Alarms & reminders" পেজ খুলবে।
+  /// Settings থেকে: exact alarm অনুমতির পাতা খুলবে।
   static Future<void> requestExact() async {
     await _android?.requestExactAlarmsPermission();
   }
 
-  /// প্রতিটি টোনের জন্য আলাদা চ্যানেল (Android চ্যানেলের শব্দ বদলাতে দেয় না)।
   static String _channelIdFor(String sound) {
     var h = 0;
     for (final c in sound.codeUnits) {
@@ -74,7 +74,7 @@ class Notif {
     );
   }
 
-  /// UI থেকে নিরাপদে ডাকার জন্য। নোটিফিকেশনের ভুল কখনো স্ক্রিন আটকাবে না।
+  /// UI থেকে নিরাপদে ডাকার জন্য। ভুল হলে স্ক্রিন আটকাবে না।
   static Future<void> syncAll(AppRepository repo) async {
     try {
       await _sync(repo);
@@ -82,147 +82,98 @@ class Notif {
   }
 
   static Future<void> _sync(AppRepository repo) async {
-    await _plugin.cancel(_dailyId);
-    await _plugin.cancel(_idleId);
+    await NativeAlarm.cancel(_dailyId);
+    await NativeAlarm.cancel(_idleId);
     final s = repo.settings;
     if (!s.notifications) return;
 
-    final exact = await canScheduleExact();
-    final mode = exact
-        ? AndroidScheduleMode.exactAllowWhileIdle
-        : AndroidScheduleMode.inexactAllowWhileIdle;
-    final details = NotificationDetails(android: await _details(s.soundUri));
     final now = tz.TZDateTime.now(tz.local);
 
-    // ১) দৈনিক ন্যূনতম
+    // দৈনিক ন্যূনতম: নির্ধারিত সময়ে, সময় পার হলে ৩০ সেকেন্ড পরে
     if (repo.todayTickCount < s.minDailySubjects) {
-      final when = tz.TZDateTime(
-          tz.local, now.year, now.month, now.day, s.reminderHour);
-      var fire = when;
-      // নির্ধারিত সময় পার হয়ে গেলে (অ্যাপ পরে খোলা হলে) ৩০ সেকেন্ড পরে একবার জানানো হবে।
+      var fire = tz.TZDateTime(tz.local, now.year, now.month, now.day, s.reminderHour);
       if (!fire.isAfter(now)) fire = now.add(const Duration(seconds: 30));
-      {
-        await _schedule(
-          _dailyId,
-          'Study reminder',
-          'Today: ${repo.todayTickCount} of ${s.minDailySubjects} subjects ticked. '
-              'Study more to reach your goal.',
-          fire,
-          details,
-          mode,
-        );
-      }
+      await NativeAlarm.schedule(
+        id: _dailyId,
+        title: 'Study reminder',
+        body: 'Today: ${repo.todayTickCount} of ${s.minDailySubjects} subjects ticked. '
+            'Study more to reach your goal.',
+        at: fire,
+        sound: s.soundUri,
+      );
     }
 
-    // ২) ২৪ ঘণ্টা কোনো কাজ না হলে
+    // ২৪ ঘণ্টা কোনো কাজ না হলে
     final last = s.lastActivity;
     if (last != null) {
       final when = tz.TZDateTime.from(last.add(const Duration(hours: 24)), tz.local);
       if (when.isAfter(now)) {
-        await _schedule(
-          _idleId,
-          'No study in 24 hours',
-          'You have not updated your study in the last 24 hours. Open the app and continue.',
-          when,
-          details,
-          mode,
+        await NativeAlarm.schedule(
+          id: _idleId,
+          title: 'No study in 24 hours',
+          body: 'You have not updated your study in the last 24 hours. Open the app and continue.',
+          at: when,
+          sound: s.soundUri,
         );
       }
     }
   }
 
-  /// শিডিউল করে। প্লাগিনের পুরনো সংরক্ষিত শিডিউল পড়া না গেলে (আগের ইনস্টলের ডেটা)
-  /// সেগুলো মুছে আরেকবার চেষ্টা করে।
-  static Future<void> _schedule(int id, String title, String body,
-      tz.TZDateTime when, NotificationDetails details, AndroidScheduleMode mode) async {
-    Future<void> attempt() => _plugin.zonedSchedule(
-          id,
-          title,
-          body,
-          when,
-          details,
-          androidScheduleMode: mode,
-          uiLocalNotificationDateInterpretation:
-              UILocalNotificationDateInterpretation.absoluteTime,
-        );
-    try {
-      await attempt();
-    } catch (_) {
-      try {
-        await _plugin.cancelAll();
-      } catch (_) {}
-      await attempt();
-    }
-  }
-
-  static Future<void> breakStarted(int minutes, String sound) async {
-    final details = NotificationDetails(android: await _details(sound));
-    await _plugin.show(
-      _breakId,
-      'Break time',
-      '$minutes minute break. Focus block complete.',
-      details,
-    );
-  }
-
-  static const int _timerBase = 100;
-  static const int _timerMaxAlerts = 80;
-
-  /// টাইমারের সব সতর্কবার্তা আগে থেকে শিডিউল করে। অ্যাপ বন্ধ থাকলেও আসবে।
+  /// টাইমারের সব সতর্কবার্তা শিডিউল করে।
   static Future<void> scheduleTimerAlerts(
       List<({DateTime at, String title, String body})> alerts, String sound) async {
-    await cancelTimerAlerts();
-    final details = NotificationDetails(android: await _details(sound));
-    final now = DateTime.now();
-    var i = 0;
-    for (final a in alerts) {
-      if (!a.at.isAfter(now) || i >= _timerMaxAlerts) continue;
-      await _schedule(
-        _timerBase + i,
-        a.title,
-        a.body,
-        tz.TZDateTime.from(a.at, tz.local),
-        details,
-        await canScheduleExact()
-            ? AndroidScheduleMode.exactAllowWhileIdle
-            : AndroidScheduleMode.inexactAllowWhileIdle,
-      );
-      i++;
-    }
+    try {
+      await cancelTimerAlerts();
+      final now = DateTime.now();
+      var i = 0;
+      for (final a in alerts) {
+        if (!a.at.isAfter(now) || i >= _timerMaxAlerts) continue;
+        await NativeAlarm.schedule(
+          id: _timerBase + i,
+          title: a.title,
+          body: a.body,
+          at: a.at,
+          sound: sound,
+        );
+        i++;
+      }
+    } catch (_) {}
   }
 
   static Future<void> cancelTimerAlerts() async {
     for (var id = _timerBase; id < _timerBase + _timerMaxAlerts; id++) {
-      await _plugin.cancel(id);
+      await NativeAlarm.cancel(id);
     }
   }
 
-  /// Settings থেকে: এখনই একটি notification (ফোন notification দেখাতে পারে কি না)।
+  /// অ্যাপ খোলা থাকলে সাথে সাথে notification।
+  static Future<void> showNow(String title, String body, String sound) async {
+    final details = NotificationDetails(android: await _details(sound));
+    await _plugin.show(_breakId, title, body, details);
+  }
+
+  static Future<void> breakStarted(int minutes, String sound) =>
+      showNow('Break time', '$minutes minute break. Focus block complete.', sound);
+
+  /// Settings থেকে: এখনই একটি notification।
   static Future<void> testNow() async {
     final details = NotificationDetails(android: await _details('default'));
     await _plugin.show(50, 'Test notification', 'Notifications are working.', details);
   }
 
-  /// Settings থেকে: ১ মিনিট পরের scheduled notification। ফেরত: কোন মোডে শিডিউল হলো।
-  static Future<String> testInOneMinute() async {
+  /// Settings থেকে: ১ মিনিট পরের শিডিউল। ফেরত: কোন মোডে বসল।
+  static Future<String> testInOneMinute({String sound = 'default'}) async {
     final exact = await canScheduleExact();
-    final details = NotificationDetails(android: await _details('default'));
-    await _schedule(
-      51,
-      'Scheduled test',
-      'This was scheduled one minute ago.',
-      tz.TZDateTime.now(tz.local).add(const Duration(minutes: 1)),
-      details,
-      exact
-          ? AndroidScheduleMode.exactAllowWhileIdle
-          : AndroidScheduleMode.inexactAllowWhileIdle,
+    await NativeAlarm.cancel(50);
+    await NativeAlarm.cancel(51);
+    await cancelTimerAlerts();
+    await NativeAlarm.schedule(
+      id: 51,
+      title: 'Scheduled test',
+      body: 'This was scheduled one minute ago.',
+      at: tz.TZDateTime.now(tz.local).add(const Duration(minutes: 1)),
+      sound: sound,
     );
-    return exact ? 'exact alarm' : 'inexact (exact permission not granted)';
-  }
-
-  /// অ্যাপ খোলা থাকলে সাথে সাথে notification দেখায়।
-  static Future<void> showNow(String title, String body, String sound) async {
-    final details = NotificationDetails(android: await _details(sound));
-    await _plugin.show(_breakId, title, body, details);
+    return exact ? 'exact alarm' : 'alarm (exact permission off)';
   }
 }
