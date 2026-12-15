@@ -31,6 +31,12 @@ jobs:
           pip install pillow -q
           python3 tools/make_icon.py android/app/src/main/res
 
+      - name: Let Flutter finish its Gradle upgrade first
+        run: |
+          # Flutter rewrites build.gradle.kts during a build ("Upgrading build.gradle.kts").
+          # Run that migration now, so our patches below are not overwritten later.
+          flutter build apk --config-only --release || true
+
       - name: Patch Android config
         run: |
           python3 - <<'PYEOF'
@@ -56,7 +62,7 @@ jobs:
               if 'enableV1Signing' in s or 'v1SigningEnabled' in s:
                   continue
               if f.endswith('.kts'):
-                  cfg = 'signingConfigs { getByName("debug") { enableV1Signing = true; enableV2Signing = true } }'
+                  cfg = 'signingConfigs {\n        getByName("debug") { enableV1Signing = true; enableV2Signing = true }\n        create("release") {\n            val ks = System.getenv("KEYSTORE_PATH")\n            if (ks != null) {\n                storeFile = file(ks)\n                storePassword = System.getenv("KEYSTORE_PASSWORD")\n                keyAlias = System.getenv("KEY_ALIAS")\n                keyPassword = System.getenv("KEY_PASSWORD")\n                enableV1Signing = true\n                enableV2Signing = true\n            }\n        }\n    }'
               else:
                   cfg = 'signingConfigs { debug { v1SigningEnabled true; v2SigningEnabled true } }'
               s = re.sub(r'android\s*\{', 'android {\n    ' + cfg, s, count=1)
@@ -139,6 +145,39 @@ jobs:
           PYEOF
           echo "== minSdk lines now =="
           grep -n "minSdk" android/app/build.gradle* || true
+
+      - name: Use stable release keystore (from GitHub Secrets)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "WARNING: no KEYSTORE_BASE64 secret, using debug signing. Updates will need uninstall first."
+            exit 0
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          echo "KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          echo "KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+          echo "KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+          echo "KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+          echo "Release keystore installed."
+
+      - name: Sign release build with the stable key
+        run: |
+          python3 - <<'PYEOF'
+          import glob
+          for f in glob.glob('android/app/build.gradle*'):
+              s = open(f).read()
+              if f.endswith('.kts'):
+                  old = 'signingConfig = signingConfigs.getByName("debug")'
+                  new = 'signingConfig = if (System.getenv("KEYSTORE_PATH") != null) signingConfigs.getByName("release") else signingConfigs.getByName("debug")'
+                  if old in s:
+                      s = s.replace(old, new)
+                      open(f, 'w').write(s)
+                      print('release buildType now uses the release config when a keystore is provided')
+          PYEOF
 
       - name: Build release APK (retry on network errors)
         run: |
