@@ -21,44 +21,74 @@ class AppRepository {
   /// আগের ইনস্টলের ডেটা ফোল্ডার থেকে পাওয়া গেছে কি না।
   bool restored = false;
 
-  Future<void> load() async {
-    final s = await Storage.readJson('subjects.json');
-    restored = s != null;
-    if (s == null) {
-      subjects = seedSubjects();
-      routine = seedRoutine();
-      await saveAll();
-      return;
+  /// যে ফাইলগুলো নষ্ট বলে পাওয়া গেছে। এগুলো overwrite হবে না, যতক্ষণ ব্যবহারকারী ঠিক না করে।
+  final Set<String> blocked = {};
+
+  /// ব্যবহারকারীকে দেখানোর সতর্কবার্তা (নষ্ট ফাইল ইত্যাদি)।
+  final List<String> warnings = [];
+
+  /// একটি ফাইল থেকে যা পড়া যায় তা নেয়; নষ্ট হলে blocked করে এবং null দেয়।
+  T? _parse<T>(ReadResult r, String name, T Function(Map<String, dynamic>) read) {
+    if (r.corrupt) {
+      blocked.add(name);
+      warnings.add(name);
+      return null;
     }
-    subjects = (s['subjects'] as List)
-        .map((e) => Subject.fromJson(e as Map<String, dynamic>))
-        .toList();
-    if (_applyVerifiedNames()) await saveAll();
-
-    final t = await Storage.readJson('tracker.json');
-    progress = t == null
-        ? {}
-        : (t['progress'] as Map<String, dynamic>).map((k, v) =>
-            MapEntry(k, ChapterProgress.fromJson(v as Map<String, dynamic>)));
-
-    final r = await Storage.readJson('routines.json');
-    routine = r == null ? seedRoutine() : List<String>.from(r['subjectIds'] as List);
-
-    final d = await Storage.readJson('daily_log.json');
-    if (d != null) {
-      ticks = (d['ticks'] as Map<String, dynamic>).map(
-          (k, v) => MapEntry(k, List<String>.from(v as List)));
-      minutes = (d['minutes'] as Map<String, dynamic>).map((k, v) => MapEntry(
-          k,
-          (v as Map<String, dynamic>)
-              .map((a, b) => MapEntry(a, (b as num).toInt()))));
+    final data = r.data;
+    if (data == null) return null; // ফাইল নেই, তাই defaults ব্যবহার হবে
+    try {
+      return read(data);
+    } catch (_) {
+      blocked.add(name);
+      warnings.add(name);
+      return null;
     }
-
-    final st = await Storage.readJson('settings.json');
-    if (st != null) settings = AppSettings.fromJson(st);
   }
 
-  /// আগে ইনস্টল হওয়া ডেটায় ডিফল্ট "অধ্যায় ১, ২…" থাকলে যাচাই করা NCTB নাম বসায়।
+  Future<void> load() async {
+    blocked.clear();
+    warnings.clear();
+
+    final s = await Storage.readJson('subjects.json');
+    final t = await Storage.readJson('tracker.json');
+    final r = await Storage.readJson('routines.json');
+    final d = await Storage.readJson('daily_log.json');
+    final st = await Storage.readJson('settings.json');
+
+    subjects = _parse(s, 'subjects.json', (j) => (j['subjects'] as List)
+            .map((e) => Subject.fromJson(e as Map<String, dynamic>))
+            .toList()) ??
+        seedSubjects();
+
+    progress = _parse(t, 'tracker.json', (j) => (j['progress'] as Map<String, dynamic>).map(
+            (k, v) => MapEntry(k, ChapterProgress.fromJson(v as Map<String, dynamic>)))) ??
+        {};
+
+    routine = _parse(r, 'routines.json',
+            (j) => List<String>.from(j['subjectIds'] as List)) ??
+        seedRoutine();
+
+    final logs = _parse(d, 'daily_log.json', (j) => (
+          ticks: (j['ticks'] as Map<String, dynamic>)
+              .map((k, v) => MapEntry(k, List<String>.from(v as List))),
+          minutes: (j['minutes'] as Map<String, dynamic>).map((k, v) => MapEntry(
+              k,
+              (v as Map<String, dynamic>).map((a, b) => MapEntry(a, (b as num).toInt())))),
+        ));
+    if (logs != null) {
+      ticks = logs.ticks;
+      minutes = logs.minutes;
+    }
+
+    settings = _parse(st, 'settings.json', AppSettings.fromJson) ?? AppSettings();
+
+    restored = s.data != null && !s.corrupt;
+    if (_applyVerifiedNames()) await saveAll();
+    await Storage.snapshotDaily(
+        const ['subjects.json', 'tracker.json', 'routines.json', 'daily_log.json', 'settings.json']);
+  }
+
+  /// আগে ইনস্টলের ডেটায় ডিফল্ট "অধ্যায় ১, ২…" থাকলে যাচাই করা NCTB নাম বসায়।
   /// শুধু তখনই বদলায় যখন সব অধ্যায়ের নাম এখনো ডিফল্ট; নিজের করা নাম নষ্ট হয় না।
   bool _applyVerifiedNames() {
     final placeholder = RegExp(r'^অধ্যায় [০-৯]+$');
@@ -81,14 +111,18 @@ class AppRepository {
     return changed;
   }
 
+  /// সব ফাইল সেভ। নষ্ট (blocked) ফাইল কখনো overwrite হয় না।
   Future<void> saveAll() async {
-    await Storage.writeJson(
-        'subjects.json', {'subjects': subjects.map((s) => s.toJson()).toList()});
-    await Storage.writeJson('tracker.json',
-        {'progress': progress.map((k, v) => MapEntry(k, v.toJson()))});
-    await Storage.writeJson('routines.json', {'subjectIds': routine});
-    await Storage.writeJson('daily_log.json', {'ticks': ticks, 'minutes': minutes});
-    await Storage.writeJson('settings.json', settings.toJson());
+    Future<void> put(String name, Map<String, dynamic> data) async {
+      if (blocked.contains(name)) return;
+      await Storage.writeJson(name, data);
+    }
+
+    await put('subjects.json', {'subjects': subjects.map((s) => s.toJson()).toList()});
+    await put('tracker.json', {'progress': progress.map((k, v) => MapEntry(k, v.toJson()))});
+    await put('routines.json', {'subjectIds': routine});
+    await put('daily_log.json', {'ticks': ticks, 'minutes': minutes});
+    await put('settings.json', settings.toJson());
   }
 
   // ---- বিষয় ও অধ্যায় ----
@@ -167,7 +201,8 @@ class AppRepository {
     } else {
       list.add(subjectId);
     }
-    settings.lastActivity = DateTime.now();
+    // শুধু আজকের কাজ ২৪ ঘণ্টা নিষ্ক্রিয়তার হিসাবে গোনা হয়।
+    if (date == todayKey()) settings.lastActivity = DateTime.now();
   }
 
   void addMinutes(String date, String subjectId, int m) {
@@ -228,7 +263,11 @@ class AppRepository {
         : rows.length;
     if (target <= 0) return 0;
 
-    final days = daysBetween(settings.startDate, todayKey());
+    var days = daysBetween(settings.startDate, todayKey());
+    // আজ এখনো কিছু টিক না দিলে আজকের দিনটি গণনায় আনা হয় না (সকালে ০% দেখাবে না)।
+    if ((ticks[todayKey()] ?? const <String>[]).isEmpty) {
+      days = days.where((d) => d != todayKey()).toList();
+    }
     if (days.isEmpty) return 0;
 
     var sum = 0.0;
