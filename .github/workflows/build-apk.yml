@@ -192,16 +192,11 @@ jobs:
           mkdir -p "$HOME/.gradle/init.d"
           cat > "$HOME/.gradle/init.d/study-planner.gradle" <<'GRADLEEOF'
           beforeProject { p ->
-              p.plugins.withId('com.android.application') {
-                  // Variant-level minSdk wins over whatever the app build file says,
-                  // so it cannot be reverted by Flutter's build.gradle.kts migration.
-                  p.extensions.getByName('androidComponents').beforeVariants { v ->
-                      v.minSdk = 23
-                  }
-              }
               p.afterEvaluate {
                   def android = p.extensions.findByName('android')
                   if (android != null) {
+                      // Set after evaluation, so it wins over whatever Flutter wrote into build.gradle.kts.
+                      android.defaultConfig.minSdk = 23
                       def debugCfg = android.signingConfigs.findByName('debug')
                       if (debugCfg != null) {
                           debugCfg.enableV1Signing = true
