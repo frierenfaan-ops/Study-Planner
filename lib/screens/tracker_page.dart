@@ -50,10 +50,15 @@ class _TrackerPageState extends State<TrackerPage> {
       return;
     }
     repo.setProgress(chapterId, p);
-    await repo.saveAll();
+    final saved = await repo.saveAll();
     if (mounted) setState(() {});
     widget.onChanged();
     Notif.syncAll(repo);
+    if (!saved && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('Could not save: ${repo.saveErrors.join(', ')}. Check storage permission.'),
+      ));
+    }
   }
 
   /// পারা অবস্থা: পারি না -> আংশিক -> একদম পারি -> পারি না
