@@ -52,6 +52,9 @@ class AppSettings {
   /// শেষ কাজের সময় (টিক, পড়ার লগ, অধ্যায় আপডেট)। ২৪ ঘণ্টার নোটিফিকেশনের জন্য।
   DateTime? lastActivity;
 
+  /// টাইমারের অবস্থা। অ্যাপ বন্ধ হলেও এখান থেকে হিসাব চালু হয়।
+  Map<String, dynamic>? timer;
+
   /// "default" = ফোনের নিজস্ব নোটিফিকেশন টোন, অন্যথায় ফোন থেকে বাছাই করা টোনের URI।
   String soundUri;
 
@@ -63,6 +66,7 @@ class AppSettings {
     String? startDate,
     this.lastActivity,
     this.soundUri = 'default',
+    this.timer,
   }) : startDate = startDate ?? todayKey();
 
   factory AppSettings.fromJson(Map<String, dynamic> j) => AppSettings(
@@ -71,6 +75,7 @@ class AppSettings {
         reminderHour: ((j['reminderHour'] ?? 21) as num).toInt(),
         minDailySubjects: ((j['minDailySubjects'] ?? 7) as num).toInt(),
         soundUri: (j['soundUri'] ?? 'default') as String,
+        timer: j['timer'] as Map<String, dynamic>?,
         lastActivity: j['lastActivity'] == null
             ? null
             : DateTime.tryParse(j['lastActivity'] as String),
@@ -84,6 +89,7 @@ class AppSettings {
         'minDailySubjects': minDailySubjects,
         'lastActivity': lastActivity?.toIso8601String(),
         'soundUri': soundUri,
+        'timer': timer,
         'startDate': startDate,
       };
 }
