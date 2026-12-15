@@ -187,6 +187,33 @@ jobs:
             ~/.gradle/wrapper
           key: gradle-${{ runner.os }}-study-planner-v1
 
+      - name: Force minSdk 23 and v1 signing at Gradle level (survives Flutter's file rewrite)
+        run: |
+          mkdir -p "$HOME/.gradle/init.d"
+          cat > "$HOME/.gradle/init.d/study-planner.gradle" <<'GRADLEEOF'
+          beforeProject { p ->
+              p.plugins.withId('com.android.application') {
+                  // Variant-level minSdk wins over whatever the app build file says,
+                  // so it cannot be reverted by Flutter's build.gradle.kts migration.
+                  p.extensions.getByName('androidComponents').beforeVariants { v ->
+                      v.minSdk = 23
+                  }
+              }
+              p.afterEvaluate {
+                  def android = p.extensions.findByName('android')
+                  if (android != null) {
+                      def debugCfg = android.signingConfigs.findByName('debug')
+                      if (debugCfg != null) {
+                          debugCfg.enableV1Signing = true
+                          debugCfg.enableV2Signing = true
+                      }
+                  }
+              }
+          }
+          GRADLEEOF
+          echo "Gradle init script written:"
+          cat "$HOME/.gradle/init.d/study-planner.gradle"
+
       - name: Build release APK (retry on network errors)
         run: |
           for i in 1 2 3 4 5; do
